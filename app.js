@@ -325,8 +325,9 @@ function draw(L) {
 }
 
 // 切り替え：線を旧配置から新配置へ連続的に動かす。背景帯・名前・見出しは、線が動いたあとに現れる。
-let cur = null, raf = 0, crossT = 0;
+let cur = null, raf = 0, crossT = 0, mode = 'story';
 function show(relKey, opt = {}) {
+  if (mode === 'map') return showMap(relKey);
   const L = layout(relKey, { hideOut: $('hide').checked && relKey !== 'base', ...opt }), old = cur;
   cancelAnimationFrame(raf); clearTimeout(crossT);
   draw(L);
@@ -446,7 +447,8 @@ function tipFor(l) {
   return `<b>${esc(l.last || l.first)}</b>`
     + `<div>${l.first && l.first !== l.last ? esc(l.first) + '　' : ''}${ym(l.start)}〜${l.end ? ym(l.end) : '現在'}</div>`
     + ss.map(s => { const m = s.slots.find(m => m.id === l.id); return `<div class="s">${esc(s.name)}：${ym(m.from)}〜${m.to ? ym(m.to) : '現在'}</div>`; }).join('')
-    + ((cur.rel.detail || {})[l.id] || []).map(t => `<div class="d">${esc(t)}</div>`).join('');
+    + ((cur.rel.detail || {})[l.id] || []).map(t => `<div class="d">${esc(t)}</div>`).join('')
+    + (mode === 'map' && mapGeo.get(l.id) ? `<div class="d">路線（${mapGeo.get(l.id).routes}本）：${esc(mapGeo.get(l.id).names.slice(0, 8).join('、'))}${mapGeo.get(l.id).routes > 8 ? ' ほか' : ''}</div>` : '');
 }
 svg.addEventListener('pointermove', e => {
   const el = e.target.closest && e.target.closest('.ln');
@@ -463,6 +465,103 @@ svg.addEventListener('click', e => {   // 線を押すと強調を固定し、�
   const el = e.target.closest('.ln');
   if (el && (!pinned || pinned.id !== el.dataset.id)) focusLine(byId[el.dataset.id], true); else { clearFocus(); $('find').value = ''; }
 });
+
+// ---- 路線図（現在）との切り替え ------------------------------------------------
+// 国土数値情報の路線の形を、正距円筒図法（北緯 36 度で横幅を補正）で描く。Storyline の右端（現在）の点が、地図の上の各社の位置へ動く。
+const MAPB = { lon0: 122.6, lon1: 146.2, lat0: 24.0, lat1: 45.8 }, COS = Math.cos(36 * Math.PI / 180);
+const MK = W / ((MAPB.lon1 - MAPB.lon0) * COS), MAPH = (MAPB.lat1 - MAPB.lat0) * MK + 40;
+const mx = lon => (lon - MAPB.lon0) * COS * MK, my = lat => (MAPB.lat1 - lat) * MK + 20;
+const VIEWS = { 全国: [0, 0, W, MAPH], 関東: [138.5, 34.85, 141.0, 36.75], 中部: [136.2, 34.5, 139.0, 37.2], 近畿: [134.3, 33.8, 136.7, 35.7], 九州: [129.4, 31.0, 132.2, 34.1] };
+const viewBoxOf = k => { if (k === '全国') return VIEWS[k]; const [a, b, c, d] = VIEWS[k]; return [mx(a), my(d), mx(c) - mx(a), my(b) - my(d)]; };
+let geoReady = null, mapView = '全国', mapGeo = null;
+const loadGeo = () => geoReady || (geoReady = new Promise((res, rej) => { const el = document.createElement('script'); el.src = 'data-geo.js'; el.onload = res; el.onerror = rej; document.head.appendChild(el); }));
+function buildMapGeo() {   // 線の id → { d: 路線の形, cx, cy: 位置の代表点, routes: 路線の数 }
+  mapGeo = new Map();
+  for (const [name, rs] of Object.entries(GEO)) {
+    const id = OFFICIAL[name]; if (!byId[id]) continue;
+    let d = '', sx = 0, sy = 0, n = 0;
+    for (const [, lines] of rs) for (const ln of lines) {
+      d += 'M' + ln.map(([lo, la]) => { const x = mx(lo), y = my(la); sx += x; sy += y; n++; return x.toFixed(1) + ' ' + y.toFixed(1); }).join('L');
+    }
+    mapGeo.set(id, { d, cx: sx / n, cy: sy / n, routes: rs.length, names: rs.map(r => r[0]) });
+  }
+}
+function drawMap(L) {
+  let out = `<rect x="0" y="0" width="${W}" height="${MAPH}" fill="#F6F7F8"/>`;
+  for (const l of LINES) {
+    const g = mapGeo.get(l.id); if (!g) continue;
+    const dim = !L.isBase && !L.inRel.has(l.id);
+    out += `<g class="ln mp fade${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis" d="${g.d}" stroke="${l.c}"/><path class="hit" d="${g.d}"/></g>`;
+  }
+  svg.innerHTML = out;
+}
+function setViewBox(to, ms = 600) {
+  const from = svg.getAttribute('viewBox').split(' ').map(Number), t0 = performance.now();
+  cancelAnimationFrame(raf);
+  const step = now => { const u = Math.min(1, (now - t0) / ms), t = u * u * (3 - 2 * u);
+    svg.setAttribute('viewBox', from.map((v, i) => v + (to[i] - v) * t).join(' ')); if (u < 1) raf = requestAnimationFrame(step); };
+  if (ms && !matchMedia('(prefers-reduced-motion: reduce)').matches) raf = requestAnimationFrame(step); else svg.setAttribute('viewBox', to.join(' '));
+}
+// 点の移動：各社の点を、Storyline の右端と地図の上の位置の間で動かす
+function flyDots(pairs, vbFrom, vbTo, after) {
+  const NS = 'http://www.w3.org/2000/svg', gdots = document.createElementNS(NS, 'g');
+  const dots = pairs.map(([l, a, b]) => { const c = document.createElementNS(NS, 'circle'); c.setAttribute('r', 5); c.setAttribute('fill', l.c); gdots.appendChild(c); return [c, a, b]; });
+  svg.appendChild(gdots);
+  const T = 1000, t0 = performance.now();
+  cancelAnimationFrame(raf);
+  const step = now => {
+    const u = Math.min(1, (now - t0) / T), t = u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    svg.setAttribute('viewBox', vbFrom.map((v, i) => v + (vbTo[i] - v) * t).join(' '));
+    for (const [c, a, b] of dots) { c.setAttribute('cx', a[0] + (b[0] - a[0]) * t); c.setAttribute('cy', a[1] + (b[1] - a[1]) * t); }
+    if (u < 1) raf = requestAnimationFrame(step); else { gdots.remove(); svg.classList.remove('moving'); after && after(); }
+  };
+  svg.classList.add('moving');
+  raf = requestAnimationFrame(step);
+}
+function showMap(relKey, fromStory = null) {
+  const L = layout(relKey, {});
+  clearTimeout(crossT); cancelAnimationFrame(raf);
+  drawMap(L);
+  const vb = viewBoxOf(mapView);
+  if (fromStory && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const pairs = fromStory.shown.filter(l => !l.end && mapGeo.has(l.id)).map(l => { const g = fromStory.geo.get(l.id), m = mapGeo.get(l.id); return [l, [l.x1, g.yb], [m.cx, m.cy]]; });
+    flyDots(pairs, [0, 0, W, fromStory.H], vb);
+  } else svg.setAttribute('viewBox', vb.join(' '));
+  cur = L;
+  for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-pressed', b.dataset.rel === relKey);
+  $('reldesc').textContent = L.rel.desc;
+  $('hidewrap').hidden = true;
+  $('stat').innerHTML = `路線図：2025年12月31日時点　路線のある会社 <b>${mapGeo.size}</b> 社`;
+}
+async function setMode(m) {
+  if (m === mode) return;
+  $('mapbtn').disabled = true;
+  if (m === 'map') {
+    await loadGeo(); if (!mapGeo) buildMapGeo();
+    const old = cur; mode = 'map';
+    svg.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    showMap(relNow, old);
+  } else {
+    mode = 'story';
+    const L = layout(relNow, { hideOut: $('hide').checked && relNow !== 'base' });
+    const vbFrom = svg.getAttribute('viewBox').split(' ').map(Number);
+    draw(L); cur = L;
+    for (const el of svg.querySelectorAll('.ln')) el.classList.add('enter');
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const pairs = L.shown.filter(l => !l.end && mapGeo.has(l.id)).map(l => { const g = L.geo.get(l.id), mm = mapGeo.get(l.id); return [l, [mm.cx, mm.cy], [l.x1, g.yb]]; });
+      flyDots(pairs, vbFrom, [0, 0, W, L.H]);
+    }
+    show(relNow, { still: true });
+  }
+  $('mapbtn').setAttribute('aria-pressed', mode === 'map');
+  $('mapbtn').textContent = mode === 'map' ? 'Storyline に戻る' : '路線図（現在）';
+  $('views').hidden = mode !== 'map';
+  $('mapbtn').disabled = false;
+}
+$('mapbtn').onclick = () => setMode(mode === 'map' ? 'story' : 'map');
+$('views').innerHTML = Object.keys(VIEWS).map(k => `<button type="button" data-v="${k}"${k === '全国' ? ' aria-pressed="true"' : ''}>${k}</button>`).join('');
+$('views').onclick = e => { const b = e.target.closest('button'); if (!b) return; mapView = b.dataset.v;
+  for (const x of $('views').children) x.setAttribute('aria-pressed', x === b); setViewBox(viewBoxOf(mapView)); };
 
 // 凡例：記号の見本＋短い名前
 const sw = (body, w = 46) => `<svg width="${w}" height="22" viewBox="0 0 ${w} 22" fill="none" stroke="${SUB}" stroke-width="3" stroke-linecap="round">${body}</svg>`;
