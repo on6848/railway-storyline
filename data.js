@@ -129,7 +129,7 @@ const LINES = [
 
 // 合併していた期間（後に分離した系譜）。off は anchor の線から何本分離れて並走するか。
 const SESSIONS = [
-  { name: '東京急行電鉄（大東急）', anchor: 'tokyu', below: true,
+  { name: '東京急行電鉄（大東急）', anchor: 'tokyu',
     to: '1948-06-01', ttext: '東京急行電鉄から小田急電鉄・京浜急行電鉄・京王帝都電鉄が分離', tref: ['tokyu', 'mlit'], members: [
     { id: 'odakyu', off: -1, from: '1942-05-01', text: '東京横浜電鉄が小田急電鉄・京浜電気鉄道を合併し、東京急行電鉄に改称', ref: ['tokyu', 'mlit'] },
     { id: 'keikyu', off: 1, from: '1942-05-01', text: '東京横浜電鉄が小田急電鉄・京浜電気鉄道を合併し、東京急行電鉄に改称', ref: ['tokyu', 'mlit'] },

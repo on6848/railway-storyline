@@ -13,6 +13,9 @@ for (const s of SESSIONS) { evYears.push(+s.to.slice(0, 4)); for (const m of s.m
 const evCount = new Array(Y1 - Y0 + 1).fill(0);
 for (const y of evYears) if (y >= Y0 && y <= Y1) evCount[y - Y0]++;
 const rawW = evCount.map((_, i) => BASEW + PERW * ((evCount[i - 1] || 0) * .5 + evCount[i] + (evCount[i + 1] || 0) * .5));
+// 国鉄の線区の引き継ぎ（1984〜87年、13社）と JR の発足（1987年）が密集する年は、さらに広げる（利用者の指示、2026-12-20）
+const BOOST = { 1984: 2.5, 1985: 2.5, 1986: 2.5, 1987: 2.5 };
+for (const [y, k] of Object.entries(BOOST)) rawW[y - Y0] *= k;
 const kW = TOTALW / rawW.reduce((a, b) => a + b, 0);
 const YW = rawW.map(w => w * kW), YCUM = [0];
 for (const w of YW) YCUM.push(YCUM[YCUM.length - 1] + w);
@@ -333,10 +336,17 @@ function draw(L) {
     }
     const xa0 = Math.min(...s.slots.map(m => m.xa)), x1m = Math.max(...s.slots.map(m => Math.min(m.x1, XE)));
     const top = Math.min(...tys) - P, bot = Math.max(...tys) + P;
-    { const w = textW(s.name) * 0.9, cx = (xa0 + x1m) / 2, by = s.below ? bot + 15 : top - 6;   // セッションの名前の範囲（改称の名前を重ねない）
-      if (s.legal) placed.push([cx - w / 2, by - 12, cx + w / 2, by + 3]); else placed.push([xa0 + 4, top - 16, xa0 + 4 + w, top - 1]); }
+    let lx = (xa0 + x1m) / 2, ly = s.below ? bot + 15 : top - 6;
+    if (s.legal) {   // 法人のセッションの名前：ほかの線に重ならない位置を、上・下・左寄せ・右寄せの順に探す
+      const w = textW(s.name) * 0.9;
+      const cands = [[lx, top - 6], [lx, bot + 15], [xa0 + w / 2, top - 6], [xa0 + w / 2, bot + 15], [x1m - w / 2, top - 6], [x1m - w / 2, bot + 15], [lx, top - 18], [lx, bot + 27]];
+      const hitLine = (cx, by) => L.shown.some(o => { const og = L.geo.get(o.id); for (let xx = Math.ceil(cx - w / 2); xx < cx + w / 2; xx += 3) { const k = xx - og.xi; if (k >= 0 && k < og.ys.length && og.ys[k] > by - 12 && og.ys[k] < by + 3) return true; } return false; });
+      const hitBox = (cx, by) => placed.some(b => cx - w / 2 < b[2] && b[0] < cx + w / 2 && by - 12 < b[3] && b[1] < by + 3);
+      const p = cands.find(([cx, by]) => !hitLine(cx, by) && !hitBox(cx, by)) || cands[0];
+      [lx, ly] = p; placed.push([lx - w / 2, ly - 12, lx + w / 2, ly + 3]);
+    } else placed.push([xa0 + 4, top - 16, xa0 + 4 + textW(s.name) * 0.9, top - 1]);
     names += s.legal
-      ? `<text class="lab band" x="${(xa0 + x1m) / 2}" y="${s.below ? bot + 15 : top - 6}" text-anchor="middle" fill="${INK}">${esc(s.name)}</text>`
+      ? `<text class="lab band" x="${lx}" y="${ly}" text-anchor="middle" fill="${INK}">${esc(s.name)}</text>`
       : `<text class="lab band halo" x="${xa0 + 4}" y="${top - 4}" fill="${INK}">${esc(s.name)}</text>`;
   }
   out += `<g class="fade">${bands}</g>`;
