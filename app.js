@@ -5,7 +5,7 @@
 const ML = 150, FAM = 10, ROW = 26, LW = 5, GAP = 6, CW = 18, TOP = 104, GGAP = 84, LEAD = 30;
 // 横軸は区間ごとに 1 年の幅（px）を変える。[開始年, 1年の幅]
 const SCALE = [[1870, 5], [1900, 12], [1910, 5], [1935, 24], [1950, 3], [1985, 14], [1990, 6], [2027, 0]];
-const rate = y => SCALE.findLast(s => s[0] <= y)[1];
+const rate = y => SCALE.filter(s => s[0] <= y).pop()[1];   // findLast は古い iOS の Safari にないため使わない
 function X(t) {
   let x = ML;
   for (let i = 0; i < SCALE.length - 1; i++) {
@@ -32,10 +32,10 @@ const spanX = (a, b) => [X(D(a)), b ? X(D(b) + (b.length > 4 ? 0 : 1)) : X(D(a))
 const svg = document.getElementById('fig');
 const $ = id => document.getElementById(id);
 
-// セッションの定義の一覧。base は「同じ法人」（合併していた期間）で、ほかの定義でも常に描く。
+// セッションの定義の一覧。base は「法人別」（合併していた期間）で、ほかの定義でも常に描く。
 const LEGAL = SESSIONS.map(s => ({ name: s.name, below: s.below, anchor: s.anchor, legal: true,
   members: s.members.map(m => ({ id: m.id, from: m.from, to: s.to, off: m.off })) }));
-const RELS = { base: { name: '同じ法人', desc: '合併して 1 つの会社になっていた期間（後に分離した系譜）', sessions: [] }, ...RELATIONS };
+const RELS = { base: { name: '法人別', desc: '法人ごとの線。合併して 1 つの法人になっていた期間を束ねる（後に分離した系譜）', sessions: [] }, ...RELATIONS };
 for (const r of Object.values(RELS)) r.short = r.short || r.name.replace(/^[A-D]\. /, '');
 
 // 親子の線の並び：吸収された線と分かれた線を、親の線の隣に置く。keep は、親と同じまとまりに残す子の条件。
@@ -117,7 +117,7 @@ function layout(relKey, opt = {}) {
     groups = [['セッションに入る会社', rows], ['セッションに入らない会社', opt.hideOut ? [] : out]];
   }
   // 関係のない線どうしが隣に並んで近く見えないよう、親子のまとまりが変わる行の間を FAM だけ広げる
-  // （「同じ法人」と、セッションに入らない会社のまとまり）。まとまりの中の順は、関係を表さない。
+  // （「法人別」と、セッションに入らない会社のまとまり）。まとまりの中の順は、関係を表さない。
   const root = l => { while (l.into || l.from) l = byId[l.into || l.from]; return l; };
   const Y = new Map(), groupTop = [];
   let y = TOP;
@@ -160,14 +160,17 @@ function layout(relKey, opt = {}) {
     }
     const p = byId[l.into || l.from];
     if (p && Y.has(p.id)) {
-      if (l.into) y += (yAt(p, x) - y) * smooth((x - (l.x1 - CW)) / CW);
-      else y += (yAt(p, Math.min(x, p.x1)) - y) * (1 - smooth((x - l.x0) / CW));
+      if (l.into) y += (pY(p, x) - y) * smooth((x - (l.x1 - CW)) / CW);
+      else y += (pY(p, Math.min(x, p.x1)) - y) * (1 - smooth((x - l.x0) / CW));
     }
     return y;
   };
   // 線の点列：始点、整数の x ごとの点、終点
   const geo = new Map();
-  for (const l of shown) {
+  // 親の線の y は、計算済みの点列から引く（子の線ごとに親をたどって計算し直さない）
+  const pY = (p, x) => { const g = geo.get(p.id); return g && Number.isInteger(x) && x >= g.xi && x < g.xi + g.ys.length ? g.ys[x - g.xi] : yAt(p, x); };
+  const depth = l => { let n = 0; while (l.into || l.from) { l = byId[l.into || l.from]; n++; } return n; };
+  for (const l of [...shown].sort((a, b) => depth(a) - depth(b))) {   // 親を先に計算する
     const xi = Math.ceil(l.x0 + 1e-6), ys = [];
     for (let x = xi; x < l.x1; x++) ys.push(yAt(l, x));
     geo.set(l.id, { xi, ys, ya: yAt(l, l.x0), yb: yAt(l, l.x1), home: Y.get(l.id), curved: !!(l.into || l.from || mem.get(l.id).length) });
@@ -230,9 +233,16 @@ function optimize(relKey, budgetMs = 60000) {
 // ---- 描画 ------------------------------------------------------------------
 const pathOf = (l, g, t = 1, g0 = null, step = 1) => {   // t：旧配置 g0 から新配置 g への補間の割合
   const mix = (a, b) => g0 ? b + (a - b) * (1 - t) : b;
-  let d = `M${l.x0.toFixed(1)} ${mix(g0 && g0.ya, g.ya).toFixed(1)}`;
-  for (let i = 0; i < g.ys.length; i += step) d += `L${g.xi + i} ${mix(g0 && g0.ys[i], g.ys[i]).toFixed(1)}`;
-  return d + `L${l.x1.toFixed(1)} ${mix(g0 && g0.yb, g.yb).toFixed(1)}`;
+  const xs = [l.x0], ys = [mix(g0 && g0.ya, g.ya)];
+  for (let i = 0; i < g.ys.length; i += step) { xs.push(g.xi + i); ys.push(mix(g0 && g0.ys[i], g.ys[i])); }
+  xs.push(l.x1); ys.push(mix(g0 && g0.yb, g.yb));
+  // 前後の点と同じ高さの点を省く（水平な区間は端の 2 点のみ）。スマートフォンでも描画が重くならないようにするため。
+  let d = `M${xs[0].toFixed(1)} ${ys[0].toFixed(1)}`;
+  for (let i = 1; i < xs.length; i++) {
+    if (i < xs.length - 1 && Math.abs(ys[i] - ys[i - 1]) < 0.05 && Math.abs(ys[i + 1] - ys[i]) < 0.05) continue;
+    d += `L${+xs[i].toFixed(1)} ${ys[i].toFixed(1)}`;
+  }
+  return d;
 };
 const leadOf = (l, ye, home) => `M${l.x1} ${ye}C${l.x1 + LEAD / 2} ${ye} ${LX - LEAD / 2} ${home} ${LX} ${home}`;
 
@@ -299,7 +309,7 @@ function draw(L) {
   }
   out += `<g class="fade">${heads}</g>`;
 
-  // 線・設立の印・社名・ロゴ。セッションに入らない線は薄くする（「同じ法人」以外）。
+  // 線・設立の印・社名・ロゴ。セッションに入らない線は薄くする（「法人別」以外）。
   for (const l of L.shown) {
     const g = L.geo.get(l.id), d = pathOf(l, g), dim = !isBase && !L.inRel.has(l.id);
     out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis" d="${d}" stroke="${l.c}"/><path class="hit" d="${d}"/>`;
@@ -315,11 +325,10 @@ function draw(L) {
 }
 
 // 切り替え：線を旧配置から新配置へ連続的に動かす。背景帯・名前・見出しは、線が動いたあとに現れる。
-let cur = null, raf = 0;
+let cur = null, raf = 0, crossT = 0;
 function show(relKey, opt = {}) {
   const L = layout(relKey, { hideOut: $('hide').checked && relKey !== 'base', ...opt }), old = cur;
-  L.crossings = countCrossings(L);
-  cancelAnimationFrame(raf);
+  cancelAnimationFrame(raf); clearTimeout(crossT);
   draw(L);
   cur = L;
   const still = !old || matchMedia('(prefers-reduced-motion: reduce)').matches || opt.still;
@@ -352,7 +361,9 @@ function show(relKey, opt = {}) {
   for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-pressed', b.dataset.rel === relKey);
   $('reldesc').textContent = L.rel.desc;
   $('hidewrap').hidden = L.isBase;
-  $('stat').innerHTML = `セッションに入る線 <b>${pct(METRICS[relKey].cover)}</b>　交差 <b>${L.crossings.toLocaleString()}</b> 回`;
+  // 交差の数は、図を表示したあとで数える（表示を待たせないため）
+  $('stat').innerHTML = `セッションに入る線 <b>${pct(METRICS[relKey].cover)}</b>　交差 <b id="ncross">…</b> 回`;
+  crossT = setTimeout(() => { L.crossings = countCrossings(L); if (cur === L) $('ncross').textContent = L.crossings.toLocaleString(); }, 1000);
 }
 
 // ---- セッションの定義ごとの指標（表3） ---------------------------------------
@@ -367,16 +378,25 @@ function metrics(key) {
     const t = D(m.from) + 1e-3;
     max = Math.max(max, new Set(s.members.filter(n => D(n.from) <= t && (!n.to || D(n.to) > t)).map(n => n.id)).size);
   }
-  const heur = key === 'base' ? 0 : countCrossings(layout(key, { noSaved: true }));
-  return { sessions: ss.length, cover: inside.size / LINES.length, joins, leaves, max, lone: 1 - inside.size / LINES.length, heur, cross: countCrossings(layout(key)) };
+  return { sessions: ss.length, cover: inside.size / LINES.length, joins, leaves, max, lone: 1 - inside.size / LINES.length };
 }
 const pct = v => (v * 100).toFixed(0) + '%';
 const METRICS = Object.fromEntries(Object.keys(RELS).map(k => [k, metrics(k)]));
 $('metrics').innerHTML = Object.entries(RELS).map(([k, r]) => {
   const m = METRICS[k];
   return `<tr><td>${esc(r.name)}</td><td class="num">${m.sessions}</td><td class="num">${pct(m.cover)}</td><td class="num">${m.joins}</td>`
-       + `<td class="num">${m.leaves}</td><td class="num">${m.max}</td><td class="num">${pct(m.lone)}</td><td class="num">${m.heur.toLocaleString()}</td><td class="num">${m.cross.toLocaleString()}</td></tr>`;
+       + `<td class="num">${m.leaves}</td><td class="num">${m.max}</td><td class="num">${pct(m.lone)}</td><td class="num" id="mh-${k}">…</td><td class="num" id="mc-${k}">…</td></tr>`;
 }).join('');
+// 表3 の交差の数は重い計算のため、図を表示したあとで 1 つずつ数える
+function fillCrossings(keys) {
+  if (!keys.length) return;
+  const k = keys[0];
+  setTimeout(() => {
+    $('mh-' + k).textContent = (k === 'base' ? 0 : countCrossings(layout(k, { noSaved: true }))).toLocaleString();
+    $('mc-' + k).textContent = countCrossings(layout(k)).toLocaleString();
+    fillCrossings(keys.slice(1));
+  }, 300);
+}
 
 // ---- 操作：切り替え・検索・強調・説明の表示 -----------------------------------
 $('tabs').innerHTML = Object.entries(RELS).map(([k, r]) => `<button type="button" data-rel="${k}" title="${esc(r.desc)}">${esc(r.short)}</button>`).join('');
@@ -479,12 +499,17 @@ $('nline').textContent = $('nline2').textContent = LINES.length;
 $('nodate').innerHTML = NODATE.length ? '線の始点の日付が未確認のため、図に線を描いていない事業者（' + NODATE.length + '社）：' + NODATE.map(n => esc(n[0])).join('、') : '';
 
 show(relNow, { still: true });
+$('loading').remove();
+// 表3 が画面に入ったときに、交差の数を数え始める（スマートフォンで読み込み直後の操作を妨げないため）
+new IntersectionObserver((es, ob) => { if (es.some(e => e.isIntersecting)) { ob.disconnect(); fillCrossings(Object.keys(RELS)); } }).observe($('metrics'));
 
 // ---- 検査 ------------------------------------------------------------------
 // 交差、文字・ロゴの重なり、図の外へのはみ出し、出典も未確認の印もない出来事を数える。
-// 「同じ法人」では全て 0 件であること。ほかの定義では、交差と重なりの件数を比較に使う。
+// 「法人別」では全て 0 件であること。ほかの定義では、交差と重なりの件数を比較に使う。
 function check() {
-  const L = cur, lines = L.shown.map(l => { const g = L.geo.get(l.id); return { l, g, ymin: Math.min(g.ya, g.yb, ...g.ys), ymax: Math.max(g.ya, g.yb, ...g.ys) }; });
+  const L = cur;
+  if (L.crossings === undefined) L.crossings = countCrossings(L);
+  const lines = L.shown.map(l => { const g = L.geo.get(l.id); return { l, g, ymin: Math.min(g.ya, g.yb, ...g.ys), ymax: Math.max(g.ya, g.yb, ...g.ys) }; });
   const boxes = [...svg.querySelectorAll('text:not(.era), image')].map(t => ({ t: t.textContent || t.getAttribute('href'), b: t.getBBox() }));
   const hit = (p, q) => p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height;
   const textOverlaps = [];
