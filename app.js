@@ -336,9 +336,11 @@ function optimizeSF(relKey, maxIter = 20) {
   const insertAll = (items, size, build) => {   // items の並びを貪欲な挿入で決める
     const rest = items.slice().sort((p, q) => size(q) - size(p));
     let placed = [rest.shift()];
+    // 未配置の節点は、元の並びのまま末尾に置いて評価する（並びが全ての線を含まないと、layout が発見的な並びに戻るため）
+    const tail = done => items.filter(x => !done.includes(x));
     for (const it of rest) {
       let best = Infinity, bi = 0;
-      for (let i = 0; i <= placed.length; i++) { const c = cost(build([...placed.slice(0, i), it, ...placed.slice(i)])); if (c < best) { best = c; bi = i; } }
+      for (let i = 0; i <= placed.length; i++) { const o = [...placed.slice(0, i), it, ...placed.slice(i)]; const c = cost(build([...o, ...tail(o)])); if (c < best) { best = c; bi = i; } }
       placed.splice(bi, 0, it);
     }
     return placed;
@@ -489,7 +491,8 @@ function draw(L) {
     if (big.length) defs += `<mask id="mk-${esc(l.id)}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/>${big.map(([x0, x1]) => `<rect x="${x0}" y="0" width="${x1 - x0}" height="${H}" fill="#000"/>`).join('')}</mask>`;
     out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis" d="${transfer ? pathFrom(l, g, l.x0 + CW) : d}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"${mask}/>`
          + (big.length ? `<path class="thin" d="${d}" stroke="${l.c}"/>` : '')
-         + (transfer ? `<path class="xfer" d="${pathTo(l, g, l.x0 + CW)}" stroke="${l.c}" style="stroke-width:${Math.max(2, widthOf(l) - 1)}"/>` : '')
+         // 線区の引き継ぎの点線も、移動が閾値を超える場合は細くする（太い点線のまま残ると、細くした実線の中で目立つため）
+         + (transfer ? `<path class="xfer" d="${pathTo(l, g, l.x0 + CW)}" stroke="${l.c}" style="stroke-width:${deemph && Math.abs(g.ya - g.yb) > DEEMPH_PX ? 1.5 : Math.max(2, widthOf(l) - 1)}"/>` : '')
          + `<path class="hit" d="${d}"/>`;
     // 出来事の点：分岐（線区の引き継ぎ・分割）で始まる線の始点と、合併・廃止で終わる線の終点。押すと出来事の文と出典を出す
     if (l.from) evs += `<circle class="ev" data-id="${esc(l.id)}" data-k="s" cx="${l.x0}" cy="${g.ya}" r="3.6" stroke="${l.c}"/>`;
