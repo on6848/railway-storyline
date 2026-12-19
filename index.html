@@ -58,6 +58,12 @@
   .hdot { cursor: pointer; }
   #tip { position: fixed; z-index: 9; max-width: 340px; padding: 8px 10px; background: #fff; border: 1px solid #8A939C; border-radius: 8px; font-size: 13px; line-height: 1.5; pointer-events: none; }
   #tip .s { color: #5B6670; }
+  .evs circle { fill: #fff; stroke-width: 2; cursor: pointer; transition: opacity .3s; }
+  .evs circle:hover { r: 5.5; }
+  svg.moving .evs { opacity: 0; }
+  #pop { position: fixed; z-index: 10; max-width: 320px; padding: 10px 30px 10px 12px; background: #fff; border: 1px solid #8A939C; border-radius: 8px; font-size: 13px; line-height: 1.55; box-shadow: 0 4px 14px rgba(0,0,0,.12); }
+  #pop .dt { font-weight: 700; } #pop .rf { margin-top: 4px; color: #5B6670; font-size: 12px; } #pop .rf a { color: #1F4E79; }
+  #pop .x { position: absolute; top: 4px; right: 6px; border: 0; background: none; font-size: 18px; cursor: pointer; color: #5B6670; }
   #tip .d { margin-top: 2px; }
   .ln { transition: opacity .2s; cursor: pointer; }
   #fig.hl .ln:not(.on) { opacity: .12; }
@@ -125,6 +131,7 @@
   </div>
 </div>
 <div id="tip" hidden></div>
+<div id="pop" role="dialog" hidden></div>
 <div id="hue" hidden></div>
 <figure>
   <p id="loading" class="note-p">図を描いています…</p>

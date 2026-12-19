@@ -111,7 +111,7 @@ function layout(relKey, opt = {}) {
     .sort((a, b) => Math.min(...a.members.map(m => D(m.from))) - Math.min(...b.members.map(m => D(m.from))));
   const inRel = new Set(relS.flatMap(s => s.members.map(m => m.id)));
 
-  let groups, order = null;   // groups：[[見出し, 線の配列], ...]
+  let groups, order = null, finalOut = new Map();   // groups：[[見出し, 線の配列], ...]
   if (isBase) groups = GROUPS.map(([g, name]) => [name, BASE_ORDER.filter(l => l.g === g)]);
   else {
     // 線ごとの履歴：属したセッションの番号と加入日を、古い順に並べた配列
@@ -136,6 +136,7 @@ function layout(relKey, opt = {}) {
     }
     const atoms = [...new Set(atomOf.values())].map(hs => ({ hs, h: (hs.map(x => hist.get(x.id)).find(Boolean)) || null, i: baseIdx.get(hs[0].id) }));
     const finalOf = new Map(atoms.filter(a => a.h).flatMap(a => a.hs.map(h => [h.id, a.h[a.h.length - 1].si])));
+    finalOut = finalOf;
     // 発見的な並び：同じセッションに属する線を隣に置き、加入が早い線を中心に、遅い線を外側に置く（再帰的に）。
     // d は、末尾から数えて共通するセッションの数。
     const arrange = (items, d) => {
@@ -257,8 +258,28 @@ function layout(relKey, opt = {}) {
     for (let x = xi; x < l.x1; x++) ys.push(yAt(l, x));
     geo.set(l.id, { xi, ys, ya: yAt(l, l.x0), yb: yAt(l, l.x1), home: Y.get(l.id), curved: !!(l.into || l.from || mem.get(l.id).length) });
   }
+  // 右端の社名：線の終わりの真横（yb）に置く。隣の社名と重なる場合のみ、重なる社名の組をまとめて上下に広げ、
+  // 組の位置は、各社名の理想の位置からのずれの平均が 0 になる所にする（順は yb の順のまま。引き出し線は交差しない）。
+  {
+    const hOf = l => l.logo ? 24 : 19;
+    const its = shown.filter(l => !l.end).map(l => ({ l, d: geo.get(l.id).yb, h: hOf(l) })).sort((p, q) => p.d - q.d || Y.get(p.l.id) - Y.get(q.l.id));
+    const grs = [];
+    for (const it of its) {
+      let g = { its: [it], offs: [0], y: it.d };
+      while (grs.length) {
+        const p = grs[grs.length - 1], pl = p.its[p.its.length - 1], gap = (pl.h + g.its[0].h) / 2;
+        if (p.y + p.offs[p.offs.length - 1] + gap <= g.y) break;
+        grs.pop();
+        const base = p.offs[p.offs.length - 1] + gap, m = { its: [...p.its, ...g.its], offs: [...p.offs, ...g.offs.map(o => o + base)] };
+        m.y = m.its.reduce((s, x, i) => s + x.d - m.offs[i], 0) / m.its.length;
+        g = m;
+      }
+      grs.push(g);
+    }
+    for (const g of grs) g.its.forEach((it, i) => { geo.get(it.l.id).home = g.y + g.offs[i]; });
+  }
   const AXIS_Y = y + 4;
-  return { relKey, rel, isBase, opt, groups, groupTop, sessions, inRel, shown, geo, order, situ, SITU_TOP, AXIS_Y, H: AXIS_Y + 44 };
+  return { relKey, rel, isBase, opt, groups, groupTop, sessions, inRel, shown, geo, order, finalOf: finalOut, situ, SITU_TOP, AXIS_Y, H: AXIS_Y + 44 };
 }
 
 // 交差の数：整数の x ごとの y を比べ、2 本の線の上下が入れ替わった回数を数える
@@ -304,6 +325,40 @@ function optimize(relKey, budgetMs = 60000) {
   return { order, start, best, evals, ms: Math.round(performance.now() - t0) };
 }
 
+// StoryFlow（Liu et al. 2013）の 5.2 の並べ方：階層の制約のもとで、同じ親の節点を線の数が多い順に、
+// 交差が最小になる位置へ1つずつ入れる（同じ数なら上）。まとまり（最後に属するセッション）の階層と、
+// まとまりの中の階層の両方に行い、交差の数が変わらなくなるか 20 回に達するまで繰り返す。docs/StoryFlow-ordering.md
+function optimizeSF(relKey, maxIter = 20) {
+  const t0 = performance.now(), L0 = layout(relKey, { noSaved: true }), keep = RELS[relKey].keepOrder;
+  const cost = o => countCrossings(layout(relKey, { order: o }));
+  const blockOf = id => L0.finalOf.get(id), blocks = [];
+  for (const id of L0.order) { const b = blocks.find(b => blockOf(b[0]) === blockOf(id)); b ? b.push(id) : blocks.push([id]); }
+  const insertAll = (items, size, build) => {   // items の並びを貪欲な挿入で決める
+    const rest = items.slice().sort((p, q) => size(q) - size(p));
+    let placed = [rest.shift()];
+    for (const it of rest) {
+      let best = Infinity, bi = 0;
+      for (let i = 0; i <= placed.length; i++) { const c = cost(build([...placed.slice(0, i), it, ...placed.slice(i)])); if (c < best) { best = c; bi = i; } }
+      placed.splice(bi, 0, it);
+    }
+    return placed;
+  };
+  let order = L0.order.slice(), best = cost(order); const start = best; let it = 0;
+  for (; it < maxIter; it++) {
+    const prev = best;
+    if (!keep) {   // まとまりの階層
+      const bs = insertAll(blocks.slice(), b => b.length, bs => bs.flat());
+      blocks.splice(0, blocks.length, ...bs);
+    }
+    for (let k = 0; k < blocks.length; k++) if (blocks[k].length > 1) {   // まとまりの中の階層
+      blocks[k] = insertAll(blocks[k], id => 1, ids => blocks.map((b, j) => j === k ? ids : b).flat());
+    }
+    order = blocks.flat(); best = cost(order);
+    if (best >= prev) break;
+  }
+  return { order, start, best, iter: it + 1, ms: Math.round(performance.now() - t0) };
+}
+
 // ---- 描画 ------------------------------------------------------------------
 const pathOf = (l, g, t = 1, g0 = null, step = 1) => {   // t：旧配置 g0 から新配置 g への補間の割合
   const mix = (a, b) => g0 ? b + (a - b) * (1 - t) : b;
@@ -341,7 +396,7 @@ const leadOf = (l, ye, home) => `M${l.x1} ${ye}C${l.x1 + LEAD / 2} ${ye} ${LX - 
 
 function draw(L) {
   const { AXIS_Y, H, isBase } = L;
-  let out = '', defs = '';
+  let out = '', defs = '', evs = '';
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   // 元号の帯
   ERAS.forEach(([n, y], i) => {
@@ -436,6 +491,9 @@ function draw(L) {
          + (big.length ? `<path class="thin" d="${d}" stroke="${l.c}"/>` : '')
          + (transfer ? `<path class="xfer" d="${pathTo(l, g, l.x0 + CW)}" stroke="${l.c}" style="stroke-width:${Math.max(2, widthOf(l) - 1)}"/>` : '')
          + `<path class="hit" d="${d}"/>`;
+    // 出来事の点：分岐（線区の引き継ぎ・分割）で始まる線の始点と、合併・廃止で終わる線の終点。押すと出来事の文と出典を出す
+    if (l.from) evs += `<circle class="ev" data-id="${esc(l.id)}" data-k="s" cx="${l.x0}" cy="${g.ya}" r="3.6" stroke="${l.c}"/>`;
+    if (l.end) evs += `<circle class="ev" data-id="${esc(l.id)}" data-k="e" cx="${l.x1}" cy="${g.yb}" r="3.6" stroke="${l.c}"/>`;
     if (!l.from) out += `<circle cx="${l.x0}" cy="${g.ya}" r="4.6" fill="#fff" stroke="${l.c}" stroke-width="2.6"/>`
                       + `<text class="lab first" x="${l.x0 - 11}" y="${g.ya + 4}" text-anchor="end" fill="${labelColor(l)}">${esc(l.first)}</text>`;
     for (const [dt, nm] of l.ren || []) {   // 改称：線の上に短い縦線と、改称後の社名を出す（名前は、ほかの線と文字に重ならない位置に置く）
@@ -458,7 +516,7 @@ function draw(L) {
     else if (l.last && !l.ren) out += `<text class="lab last" x="${l.labelAt ? X(l.labelAt) : l.x1 - 12}" y="${g.yb - 9}" text-anchor="end" fill="${INK}">${esc(l.last)}</text>`;
     out += '</g>';
   }
-  svg.innerHTML = `<defs>${defs}</defs>` + out + `<g class="fade">${names}</g>`;
+  svg.innerHTML = `<defs>${defs}</defs>` + out + `<g class="fade">${names}</g><g class="evs">${evs}</g>`;
 }
 
 // 切り替え：線を旧配置から新配置へ連続的に動かす。背景帯・名前・見出しは、線が動いたあとに現れる。
@@ -605,9 +663,25 @@ svg.addEventListener('pointermove', e => {
 });
 svg.addEventListener('pointerleave', () => { if (!pinned) clearFocus(); else $('tip').hidden = true; });
 svg.addEventListener('click', e => {   // 線を押すと強調を固定し、もう一度押すか余白を押すと解除する
+  if (e.target.classList && e.target.classList.contains('ev')) { openEvent(e.target, e); return; }
   const el = e.target.closest('.ln');
   if (el && (!pinned || pinned.id !== el.dataset.id)) focusLine(byId[el.dataset.id], true); else { clearFocus(); $('find').value = ''; }
 });
+
+// 出来事の点のポップアップ：日付・出来事・出典（表1 と同じ記録）。記録にない内容は出さない
+function openEvent(el, e) {
+  const l = byId[el.dataset.id], s = el.dataset.k === 's';
+  const date = s ? l.start : l.end, text = s ? (l.stext || l.first + 'が設立') : l.etext, refs = (s ? l.sref : l.eref) || [], unv = s ? l.sunv : l.eunv;
+  const pop = $('pop');
+  pop.innerHTML = `<button class="x" aria-label="閉じる">×</button><div class="dt">${esc(date)}</div><div class="tx">${esc(text || '')}</div>`
+    + (refs.length ? `<div class="rf">出典：${refs.map(k => REFS[k] ? `<a href="${esc(REFS[k][1])}" target="_blank" rel="noopener">${esc(REFS[k][0])}</a>` : '').join('、')}</div>` : '')
+    + (unv ? `<div class="rf unv">${esc(unv)}は未確認</div>` : '');
+  pop.hidden = false; $('tip').hidden = true;
+  pop.style.left = Math.max(8, Math.min(e.clientX + 12, innerWidth - pop.offsetWidth - 8)) + 'px';
+  pop.style.top = Math.max(8, Math.min(e.clientY + 12, innerHeight - pop.offsetHeight - 8)) + 'px';
+  pop.querySelector('.x').onclick = () => { pop.hidden = true; };
+}
+addEventListener('scroll', () => { $('pop').hidden = true; }, { passive: true });
 
 // ---- 路線図（現在）との切り替え ------------------------------------------------
 // 国土数値情報の路線の形を、正距円筒図法（北緯 36 度で横幅を補正）で描く。Storyline の右端（現在）の点が、地図の上の各社の位置へ動く。
