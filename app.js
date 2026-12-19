@@ -439,7 +439,8 @@ function tipFor(l) {
   const ss = cur.sessions.filter(s => s.slots.some(m => m.id === l.id));
   return `<b>${esc(l.last || l.first)}</b>`
     + `<div>${l.first && l.first !== l.last ? esc(l.first) + '　' : ''}${ym(l.start)}〜${l.end ? ym(l.end) : '現在'}</div>`
-    + ss.map(s => { const m = s.slots.find(m => m.id === l.id); return `<div class="s">${esc(s.name)}：${ym(m.from)}〜${m.to ? ym(m.to) : '現在'}</div>`; }).join('');
+    + ss.map(s => { const m = s.slots.find(m => m.id === l.id); return `<div class="s">${esc(s.name)}：${ym(m.from)}〜${m.to ? ym(m.to) : '現在'}</div>`; }).join('')
+    + ((cur.rel.detail || {})[l.id] || []).map(t => `<div class="d">${esc(t)}</div>`).join('');
 }
 svg.addEventListener('pointermove', e => {
   const el = e.target.closest && e.target.closest('.ln');
@@ -489,12 +490,18 @@ const EVENTS = [...ev.values()].map((e, i) => [e, i]).sort(([a, i], [b, j]) => D
 const order = [...new Set([...EVENTS.flatMap(e => e.refs), ...SITU.flatMap(e => e[3])])];
 const cite = refs => refs.map(k => `[${order.indexOf(k) + 1}]`).join(', ');
 const WARN = '<svg class="warn" viewBox="0 0 24 24"><path d="M12 3L22 20H2z"/><path d="M12 10v5M12 17.5v.5"/></svg>';
-$('events').innerHTML = EVENTS.map(e =>
-  `<tr><td>${esc(e.date)}</td><td>${esc(e.text)}</td><td>${cite(e.refs)}${e.unv ? `${e.refs.length ? ' ' : ''}<span class="unv">${WARN}${esc(e.unv)}は未確認</span>` : ''}</td></tr>`).join('');
-$('situ').innerHTML = SITU.map(([a, b, n, refs, , note]) =>
-  `<tr><td>${a}${b ? '〜' + b : ''}</td><td>${esc(n)}${note ? `<span class="note-p">　※ ${esc(note)}</span>` : ''}</td><td>${cite(refs)}</td></tr>`).join('');
-$('refs').innerHTML = order.map((k, i) => `<li>[${i + 1}] ${esc(REFS[k][0])} [Online]. Available: ${link(REFS[k][1])}${SEEN}</li>`).join('');
-$('relrefs').innerHTML = Object.entries(RELATION_URLS).map(([k, us]) => `<li>${esc(RELS[k].name)}（${us.length}件）：${us.map(link).join('、')}</li>`).join('');
+// 表1・表2 と参考文献は行数が多いため、折りたたみを最初に開いたときに描く（読み込みを軽くするため）
+let tablesDone = false;
+function fillTables() {
+  if (tablesDone) return; tablesDone = true;
+  $('events').innerHTML = EVENTS.map(e =>
+    `<tr><td>${esc(e.date)}</td><td>${esc(e.text)}</td><td>${cite(e.refs)}${e.unv ? `${e.refs.length ? ' ' : ''}<span class="unv">${WARN}${esc(e.unv)}は未確認</span>` : ''}</td></tr>`).join('');
+  $('situ').innerHTML = SITU.map(([a, b, n, refs, , note]) =>
+    `<tr><td>${a}${b ? '〜' + b : ''}</td><td>${esc(n)}${note ? `<span class="note-p">　※ ${esc(note)}</span>` : ''}</td><td>${cite(refs)}</td></tr>`).join('');
+  $('refs').innerHTML = order.map((k, i) => `<li>[${i + 1}] ${esc(REFS[k][0])} [Online]. Available: ${link(REFS[k][1])}${SEEN}</li>`).join('');
+  $('relrefs').innerHTML = Object.entries(RELATION_URLS).map(([k, us]) => `<li>${esc(RELS[k].name)}（${us.length}件）：${us.map(link).join('、')}</li>`).join('');
+}
+for (const d of document.querySelectorAll('details.fold')) d.addEventListener('toggle', fillTables);
 $('nline').textContent = $('nline2').textContent = LINES.length;
 $('nodate').innerHTML = NODATE.length ? '線の始点の日付が未確認のため、図に線を描いていない事業者（' + NODATE.length + '社）：' + NODATE.map(n => esc(n[0])).join('、') : '';
 
