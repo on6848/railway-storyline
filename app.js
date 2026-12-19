@@ -67,6 +67,14 @@ const link = u => /^https?:\/\//.test(u) ? `<a href="${esc(u)}">${esc(u)}</a>` :
 const INK = '#1F2933', SUB = '#5B6670', HI = '#FBE9C8', HI_INK = '#C9821A', BAND = '#DDE1E6';
 const spanX = (a, b) => [X(D(a)), b ? X(D(b) + (b.length > 4 ? 0 : 1)) : X(D(a))];   // 年のみの終了は年末まで
 const svg = document.getElementById('fig');
+// 名前の文字の色：線の色を使い、白地で読めるよう明るい色は暗くする（明度 L を 0.42 以下に抑える）
+function labelColor(l) {
+  const [h, s, L] = hsl(l.c);
+  if (L <= 0.42) return l.c;
+  const l2 = 0.42, c = (1 - Math.abs(2 * l2 - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l2 - c / 2;
+  const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+  return '#' + [r, g, b].map(v => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('');
+}
 // 線の太さ：営業キロを 10 倍ごとの 4 段階に分ける（10km 未満、10〜100km、100〜1,000km、1,000km 以上）。
 // 営業キロの値がない線（現存しない会社、施設のみを持つ事業者の一部）は、最も細い段階にする。
 const TIERS = [[0, 3, '10km 未満'], [10, 4.5, '10〜100km'], [100, 6.5, '100〜1,000km'], [1000, 9, '1,000km 以上']];
@@ -221,10 +229,14 @@ function layout(relKey, opt = {}) {
   // 線の y 座標
   const yAt = (l, x) => {
     let y = Y.get(l.id);
+    // 所属の変位は足し合わせない。同じ時刻に複数の所属が重なると変位が二重になり、線が跳ね上がるため。
+    // 重みが最も大きい所属（同じなら後に始まった所属）の変位のみを使う。
+    let bestK = 0, bestDy = 0;
     for (const m of mem.get(l.id)) {
       const k = x <= m.xa ? (m.born ? 1 : smooth((x - (m.xa - CW)) / CW)) : x <= m.xb ? 1 : 1 - smooth((x - m.xb) / CW);
-      y += (m.ty - Y.get(l.id)) * k;
+      if (k > 0 && k >= bestK) { bestK = k; bestDy = (m.ty - Y.get(l.id)) * k; }
     }
+    y += bestDy;
     const p = byId[l.into || l.from];
     if (p && Y.has(p.id)) {
       if (l.into) y += (pY(p, x) - y) * smooth((x - (l.x1 - CW)) / CW);
@@ -400,20 +412,25 @@ function draw(L) {
          + (transfer ? `<path class="xfer" d="${pathTo(l, g, l.x0 + CW)}" stroke="${l.c}" style="stroke-width:${Math.max(2, widthOf(l) - 1)}"/>` : '')
          + `<path class="hit" d="${d}"/>`;
     if (!l.from) out += `<circle cx="${l.x0}" cy="${g.ya}" r="4.6" fill="#fff" stroke="${l.c}" stroke-width="2.6"/>`
-                      + `<text class="lab first" x="${l.x0 - 11}" y="${g.ya + 4}" text-anchor="end" fill="${SUB}">${esc(l.first)}</text>`;
+                      + `<text class="lab first" x="${l.x0 - 11}" y="${g.ya + 4}" text-anchor="end" fill="${labelColor(l)}">${esc(l.first)}</text>`;
     for (const [dt, nm] of l.ren || []) {   // 改称：線の上に短い縦線と、改称後の社名を出す（名前は、ほかの線と文字に重ならない位置に置く）
       const x = X(D(dt)); if (x <= l.x0 || x >= l.x1) continue;
       const i = Math.min(g.ys.length - 1, Math.max(0, Math.round(x - g.xi))), y = g.ys[i] ?? g.ya;
-      const w = textW(nm) * 0.8 + 4, cands = [[x + 3, y - 7], [x + 3, y + 16], [x - w - 3, y - 7], [x - w - 3, y + 16], [x + 3, y - 19], [x + 3, y + 28]];
+      const w = textW(nm) * 0.8 + 4, cands = [[x + 3, y - 9], [x + 3, y + 18], [x + 3, y - 21], [x + 3, y + 30]];   // 矢印が改称の位置から右へ伸びるため、名前は右側にのみ置く
       const ok = ([tx, ty]) => !placed.some(b => tx < b[2] && b[0] < tx + w && ty - 10 < b[3] && b[1] < ty + 2)
         && !L.shown.some(o => { const og = L.geo.get(o.id); for (let xx = Math.ceil(tx); xx < tx + w; xx += 3) { const k = xx - og.xi; if (k >= 0 && k < og.ys.length && og.ys[k] > ty - 11 && og.ys[k] < ty + 3) return true; } return false; });
       const pos = cands.find(ok);
       out += `<path class="renmk" d="M${x} ${y - 7}V${y + 7}" stroke="${INK}"/>`;
-      if (pos) { placed.push([pos[0], pos[1] - 10, pos[0] + w, pos[1] + 2]); out += `<text class="lab ren" x="${pos[0]}" y="${pos[1]}" fill="${SUB}">${esc(nm)}</text>`; }
+      if (pos) {   // 名前の下（または上）に、改称の位置から右へ伸びる矢印を付け、この位置から右がこの名前であることを示す
+        placed.push([pos[0], pos[1] - 10, pos[0] + w, pos[1] + 2]);
+        const ay = pos[1] < y ? pos[1] + 3 : pos[1] - 12, ax1 = Math.max(x + 14, pos[0] + w - 4);
+        out += `<path class="renarrow" d="M${x} ${ay}H${ax1}m-5 -3l5 3l-5 3" stroke="${labelColor(l)}"/>`
+             + `<text class="lab ren" x="${pos[0]}" y="${pos[1]}" fill="${labelColor(l)}">${esc(nm)}</text>`;
+      }
     }
     if (!l.end) out += `<path class="lead" d="${leadOf(l, g.yb, g.home)}" stroke="${l.c}"/>`
                      + (l.logo ? `<image href="logos/${esc(l.logo)}.svg" x="${LX + 6}" y="${g.home - 11}" width="72" height="22" preserveAspectRatio="xMinYMid meet"/>` : '')
-                     + `<text class="lab now" x="${LX + (l.logo ? 86 : 6)}" y="${g.home + 4.5}" fill="${INK}">${esc(l.last)}</text>`;
+                     + `<text class="lab now" x="${LX + (l.logo ? 86 : 6)}" y="${g.home + 4.5}" fill="${labelColor(l)}">${esc(l.last)}</text>`;
     else if (l.last && !l.ren) out += `<text class="lab last" x="${l.labelAt ? X(l.labelAt) : l.x1 - 12}" y="${g.yb - 9}" text-anchor="end" fill="${INK}">${esc(l.last)}</text>`;
     out += '</g>';
   }
@@ -458,6 +475,7 @@ function show(relKey, opt = {}) {
   for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-pressed', b.dataset.rel === relKey);
   $('reldesc').textContent = L.rel.desc;
   $('hidewrap').hidden = L.isBase;
+  $('hue').hidden = relKey !== 'E'; if (relKey === 'E' && !$('hue').innerHTML) drawHueWheel();
   // 交差の数は、図を表示したあとで数える（表示を待たせないため）
   $('stat').innerHTML = `セッションに入る線 <b>${pct(METRICS[relKey].cover)}</b>　交差 <b id="ncross">…</b> 回`;
   crossT = setTimeout(() => { L.crossings = countCrossings(L); if (cur === L) $('ncross').textContent = L.crossings.toLocaleString(); }, 1000);
@@ -707,6 +725,30 @@ $('mapbtn').onclick = () => setMode(mode === 'map' ? 'story' : 'map');
 $('views').innerHTML = Object.keys(VIEWS).map(k => `<button type="button" data-v="${k}"${k === '全国' ? ' aria-pressed="true"' : ''}>${k}</button>`).join('');
 $('views').onclick = e => { const b = e.target.closest('button'); if (!b) return; mapView = b.dataset.v;
   for (const x of $('views').children) x.setAttribute('aria-pressed', x === b); setViewBox(viewBoxOf(mapView)); };
+
+// ---- 色相環（「E. 色相」のときのみ表示） ----------------------------------------
+// 角度＝色相、中心からの距離＝彩度。12 の区間の境界を線で、区間の名前を外側に示す。点に触れると、その会社の線を強調する。
+function drawHueWheel() {
+  const R = 150, C = 190, pts = LINES.filter(l => !l.end && l.colorSrc !== 'none').map(l => { const [h, s] = hsl(l.c); return { l, h, s }; });
+  let o = `<svg viewBox="0 0 ${C * 2} ${C * 2}" width="380" height="380" role="img" aria-label="会社の色の色相環">`;
+  for (let k = 0; k < 360; k += 3) {   // 色相の輪
+    const a0 = (k - 90) * Math.PI / 180, a1 = (k + 3.5 - 90) * Math.PI / 180;
+    o += `<path d="M${C + R * Math.cos(a0)} ${C + R * Math.sin(a0)}A${R} ${R} 0 0 1 ${C + R * Math.cos(a1)} ${C + R * Math.sin(a1)}" stroke="hsl(${k},75%,50%)" stroke-width="10" fill="none"/>`;
+  }
+  HUES.forEach((n, k) => {
+    const b = (k * 30 - 15 - 90) * Math.PI / 180, m = (k * 30 - 90) * Math.PI / 180;
+    o += `<line x1="${C}" y1="${C}" x2="${C + (R + 6) * Math.cos(b)}" y2="${C + (R + 6) * Math.sin(b)}" stroke="#C5CBD1"/>`
+       + `<text x="${C + (R + 24) * Math.cos(m)}" y="${C + (R + 24) * Math.sin(m) + 4}" text-anchor="middle" font-size="12" fill="${INK}">${n}</text>`;
+  });
+  o += `<circle cx="${C}" cy="${C}" r="${R * 0.25}" fill="none" stroke="#E4E7EA" stroke-dasharray="3 3"/>`;   // 彩度 0.25：これより内側は区間に入れない
+  for (const { l, h, s } of pts) {
+    const a = (h - 90) * Math.PI / 180, r = Math.min(1, s) * (R - 12);
+    o += `<circle class="hdot" data-id="${esc(l.id)}" cx="${C + r * Math.cos(a)}" cy="${C + r * Math.sin(a)}" r="5" fill="${l.c}" stroke="#fff" stroke-width="1.2"><title>${esc(l.last || l.first)}　${l.c}</title></circle>`;
+  }
+  $('hue').innerHTML = o + `</svg><div class="note-p">角度＝色相、中心からの距離＝彩度。点線の円より内側（彩度 0.25 未満）の会社は、灰色に近い色として束に入れていない。点に触れると線を強調する。</div>`;
+  $('hue').onpointerover = e => { const d = e.target.closest('.hdot'); if (d) focusLine(byId[d.dataset.id], false); };
+  $('hue').onpointerout = e => { if (e.target.closest('.hdot') && !pinned) clearFocus(); };
+}
 
 // 凡例：記号の見本＋短い名前
 const sw = (body, w = 46) => `<svg width="${w}" height="22" viewBox="0 0 ${w} 22" fill="none" stroke="${SUB}" stroke-width="3" stroke-linecap="round">${body}</svg>`;

@@ -52,6 +52,10 @@
   .search svg { width: 15px; height: 15px; stroke: #5B6670; fill: none; stroke-width: 2; }
   #find { font: inherit; border: 0; outline: 0; width: 11em; background: transparent; }
   #find.miss { color: #B42318; }
+  #hue { margin: 12px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
+  #hue[hidden] { display: none; }
+  #hue .note-p { max-width: 24em; }
+  .hdot { cursor: pointer; }
   #tip { position: fixed; z-index: 9; max-width: 340px; padding: 8px 10px; background: #fff; border: 1px solid #8A939C; border-radius: 8px; font-size: 13px; line-height: 1.5; pointer-events: none; }
   #tip .s { color: #5B6670; }
   #tip .d { margin-top: 2px; }
@@ -68,6 +72,7 @@
   .ln.dim path.vis, .ln.dim circle, .ln.dim .lead { opacity: .28; }
   .ln.dim text { fill: #8A939C; font-weight: 400; }
   .ln path.xfer { fill: none; stroke-dasharray: 3 3; stroke-linecap: butt; }
+  .ln .renarrow { fill: none; stroke-width: 1.3; }
   .ln .renmk { stroke-width: 1.4; fill: none; }
   #fig .ren { font-size: 10.5px; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
   .ln .lead { fill: none; stroke-width: 1.2; opacity: .55; }
@@ -118,6 +123,7 @@
   </div>
 </div>
 <div id="tip" hidden></div>
+<div id="hue" hidden></div>
 <figure>
   <p id="loading" class="note-p">図を描いています…</p>
   <svg id="fig" xmlns="http://www.w3.org/2000/svg"></svg>

@@ -209,8 +209,11 @@ function render(key) {
       const xa = X(M.T[h]), xb = X(M.T[h + 1]);
       ns.forEach((g, i) => {
         const y = rowOf(a, g), p = P[a][h][i];
-        if (p !== null && p !== undefined) { const yp = rowOf(a, p); d += `M${xa - CW} ${yp}C${xa - CW / 2} ${yp} ${xa - CW / 2} ${y} ${xa} ${y}`; } else d += `M${xa} ${y}`;
-        d += `L${xb - (h + 1 < M.T.length - 1 && !(M.node[a][h + 1] || []).includes(g) ? CW : 0)} ${y}`;
+        // 枝の切り替わり：時刻 T[h] の位置で、親の行から子の行へ移る曲線を、[T[h], T[h]+CW] の幅に描く。
+        // 前の区間の水平な線は T[h] で終わるため、曲線の始点と一致し、線が角からはみ出さない。
+        if (p !== null && p !== undefined && p !== g) { const yp = rowOf(a, p), cw = Math.min(CW, xb - xa); d += `M${xa} ${yp}C${xa + cw / 2} ${yp} ${xa + cw / 2} ${y} ${xa + cw} ${y}`; }   // 次の時刻が CW より近いときは、曲線をその間に収める
+        else d += `M${xa} ${y}`;
+        d += `L${xb} ${y}`;
       });
     });
     const firstH = M.node[a].findIndex(ns => ns), y0 = rowOf(a, M.node[a][firstH][0]);
