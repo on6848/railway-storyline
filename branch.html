@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>枝分かれする線の試作：直通運転と IC カード</title>
+<style>
+  body { margin: 0 auto; padding: 32px 24px 80px; max-width: 1500px; background: #fff; color: #1F2933;
+         font-family: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif; line-height: 1.7; word-break: keep-all; }
+  h1 { font-size: 26px; font-weight: 800; margin: 0 0 8px; display: flex; align-items: center; gap: 12px; }
+  h1 svg { width: 34px; height: 34px; stroke: #1F2933; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  h2 { font-size: 17px; margin: 48px 0 10px; }
+  p { margin: 0 0 10px; max-width: 62em; }
+  .lead { font-size: 16px; font-weight: 700; }
+  .note { font-size: 13px; color: #5B6670; }
+  a { color: #1F4E79; }
+  .bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 0; background: rgba(255,255,255,.95); border-bottom: 1px solid #E4E7EA; font-size: 14px; }
+  .seg { display: inline-flex; border: 1px solid #8A939C; border-radius: 8px; overflow: hidden; }
+  .seg button { font: inherit; padding: 5px 14px; border: 0; border-left: 1px solid #8A939C; background: #fff; cursor: pointer; }
+  .seg button:first-child { border-left: 0; }
+  .seg button[aria-pressed="true"] { background: #1F2933; color: #fff; font-weight: 700; }
+  #stat { margin-left: auto; font-variant-numeric: tabular-nums; }
+  figure { margin: 12px 0 0; overflow-x: auto; }
+  #fig { display: block; min-width: 1100px; width: 100%; height: auto; }
+  #fig text { font-size: 12px; }
+  #fig .yr { font-size: 11.5px; fill: #5B6670; }
+  #fig .act { font-weight: 700; font-size: 12.5px; }
+  #fig .br { font-size: 10.5px; fill: #5B6670; }
+  #fig .gl { font-size: 10.5px; font-weight: 700; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+  .actor path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .actor { cursor: pointer; transition: opacity .2s; }
+  #fig.hl .actor:not(.on) { opacity: .12; }
+  #tip { position: fixed; z-index: 9; max-width: 360px; padding: 8px 10px; background: #fff; border: 1px solid #8A939C; border-radius: 8px; font-size: 13px; line-height: 1.5; pointer-events: none; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 26px; font-size: 13px; margin-top: 8px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  table { border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 2px 18px 2px 0; text-align: left; }
+  th { border-bottom: 1px solid #8A939C; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+
+<h1><svg viewBox="0 0 40 40"><path d="M4 20h10c6 0 6-10 12-10h10M14 20c6 0 6 10 12 10h10"/><circle cx="4" cy="20" r="2"/></svg>枝分かれする線の試作：直通運転と IC カード</h1>
+<p class="lead">1社が同時に複数の集まりに属する期間は、その会社の線を枝に分け、それぞれの枝を別の束に入れる。</p>
+<p>この図は、Di Giacomo らの Storyline with Ubiquitous Actors（SUA）[1] の描き方を、鉄道会社に当てはめた試作である。1本の線（枝分かれを含む）が1つの会社、束が1つの集まりである。「直通運転」では、直通運転をする路線の組（例：浅草線 × 押上線）ごとに1つの集まりとし、会社の線はその会社の路線ごとの枝に分かれる。「IC カード」では、カードごとに1つの集まりとし、複数のカードに加盟する会社の線が枝に分かれる。<a href="./">Storyline 可視化へ戻る</a></p>
+
+<div class="bar">
+  <span><b>集まりの種類</b></span>
+  <span class="seg" id="sets"></span>
+  <span id="stat"></span>
+</div>
+<div id="tip" hidden></div>
+<figure>
+  <svg id="fig" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div class="legend" id="legend"></div>
+</figure>
+
+<h2>論文の処理との対応</h2>
+<table>
+  <thead><tr><th>段階（論文 3 章）</th><th>論文の方法</th><th>この試作の方法</th></tr></thead>
+  <tbody>
+    <tr><td>1. Actor-tree Initialization</td><td>同じ集まりの枝は前の時刻の同じ枝を親にする。残りは round robin で親を割り当てる</td><td>同じ（論文どおり）</td></tr>
+    <tr><td>2. Branch Permutation</td><td>木を枝ごとの線に分け、SAT による block crossing の最小化 [2] に渡す</td><td>束（集まり）と会社の基本の行の並びを、交差の数が減る入れ替えで探索する（SAT は使っていない）</td></tr>
+    <tr><td>3. Actor-tree Untangling</td><td>自己交差する 2 辺の親を入れ替える</td><td>同じ考え方：親の候補が複数あるときは、子の位置に最も近い親を選ぶ</td></tr>
+    <tr><td>4. Branch-coordinate Assignment</td><td>wiggle と空白を減らす既存の手法で y 座標を決める</td><td>束の中の線の間隔を一定にし、束どうしの間隔を広げる（最適化はしていない）</td></tr>
+  </tbody>
+</table>
+
+<h2>出典と注意点</h2>
+<p class="note">[1] E. Di Giacomo, W. Didimo, G. Liotta, F. Montecchiani, and A. Tappini, "Storyline visualizations with ubiquitous actors," in <i>Proc. GD 2020</i>, LNCS 12590, pp. 324–332. arXiv:2008.04125.</p>
+<p class="note">[2] T. C. van Dijk, F. Lipp, P. Markfelder, and A. Wolff, "Computing storyline visualizations with few block crossings," in <i>Proc. GD 2017</i>, LNCS 10692, pp. 365–378.</p>
+<p class="note">※ 直通運転の組と日付は、各社の公式の沿革などで確認した調査結果（Storyline 可視化のページの「直通運転」と同じデータ）のうち、出典の URL がある東京圏の組である。路線名は、調査結果の文字列（例：「浅草線と押上線」）を「と」「から」で分けて作った。</p>
+<p class="note">※ IC カードは、各カードの加盟事業者の一覧などで確認した加盟である。相互利用で使えるのみのカードは、枝にしていない。</p>
+
+<script src="data.js"></script>
+<script src="data-auto.js"></script>
+<script src="data-relations.js"></script>
+<script src="data-colors.js"></script>
+<script src="data-branch.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const D = s => { const [y, m = 1, d = 1] = String(s).split('-').map(Number); return y + (m - 1) / 12 + (d - 1) / 365; };
+const NOWD = D(NOW);
+const byId = Object.fromEntries(LINES.map(l => [l.id, l]));
+for (const l of LINES) if (!l.end && COLORS[l.id]) l.c = COLORS[l.id].hex;
+const INK = '#1F2933', SUB = '#5B6670', BAND = '#E4E7EA';
+const ML = 190, MR = 330, ROWG = 16, UNITGAP = 16, TOP = 70, CW = 16;
+
+// ---- 1. 集まりを時刻ごとに並べ、会社ごとの木（枝の親子）を作る ------------------------------
+function build(ds) {
+  const groups = ds.groups.map((g, i) => ({ ...g, id: i, members: g.members.map(m => ({ ...m, from: D(m.from || g.from), to: m.to || g.to ? D(m.to || g.to) : NOWD + 1 })) }));
+  const actors = [...new Set(groups.flatMap(g => g.members.map(m => m.id)))].filter(id => byId[id]);
+  const T = [...new Set([ds.t0, ...groups.flatMap(g => g.members.flatMap(m => [m.from, m.to])).filter(t => t >= ds.t0 && t <= NOWD), NOWD])].sort((a, b) => a - b);
+  // node[a][h]：会社 a が時刻 h に持つ枝（集まりの番号、なければ -1）
+  const node = {}, parent = {};
+  for (const a of actors) {
+    const start = Math.max(ds.t0, D(byId[a].start));
+    node[a] = T.slice(0, -1).map(t => t < start ? null : (groups.filter(g => g.members.some(m => m.id === a && m.from <= t + 1e-9 && m.to > t + 1e-9)).map(g => g.id)));
+    node[a] = node[a].map(ns => ns === null ? null : ns.length ? ns : [-1]);
+  }
+  return { ds, groups, actors, T, node };
+}
+// 親の割り当て（論文の段階 1 と 3）：同じ集まりの枝が前の時刻にあればそれを親にする。
+// なければ、前の時刻の枝のうち、子の数が少なく、行が子に近い枝を親にする。
+function parents(M, rowOf) {
+  const P = {};
+  for (const a of M.actors) {
+    P[a] = M.node[a].map((ns, h) => {
+      if (!ns || h === 0 || !M.node[a][h - 1]) return ns && ns.map(() => null);
+      const prev = M.node[a][h - 1], used = new Map(prev.map(p => [p, 0]));
+      return ns.map(g => {
+        if (prev.includes(g)) { used.set(g, used.get(g) + 1); return g; }
+        const y = rowOf(a, g), best = prev.slice().sort((p, q) => used.get(p) - used.get(q) || Math.abs(rowOf(a, p) - y) - Math.abs(rowOf(a, q) - y))[0];
+        used.set(best, used.get(best) + 1); return best;
+      });
+    });
+  }
+  return P;
+}
+
+// ---- 2. 並び：束（集まり）と会社の基本の行（どの集まりにも属さない期間）を 1 列に並べる --------------
+function rowsFrom(M, order, flips) {
+  const pos = new Map(); let y = TOP;
+  for (const u of order) {
+    if (u[0] === 'a') { pos.set(u, y); y += 26; continue; }
+    const g = M.groups[+u.slice(2)], ms = g.members.map(m => m.id);
+    if (flips.has(g.id)) ms.reverse();
+    ms.forEach((id, i) => pos.set(u + ':' + id, y + i * ROWG));
+    y += (ms.length - 1) * ROWG + UNITGAP + 10;
+  }
+  const rowOf = (a, g) => g === -1 ? pos.get('a:' + a) : pos.get('g:' + g + ':' + a);
+  return { rowOf, H: y + 40 };
+}
+// 交差の数：各時刻の切り替わりで、別の会社の 2 本の辺の上下が入れ替わる組を数える（同じ会社の枝どうしは数えない）
+function crossings(M, rowOf, P) {
+  let n = 0, self = 0;
+  for (let h = 1; h < M.T.length - 1; h++) {
+    const E = [];
+    for (const a of M.actors) {
+      const ns = M.node[a][h], prev = M.node[a][h - 1];
+      if (!ns) continue;
+      if (!prev) continue;
+      ns.forEach((g, i) => E.push([a, rowOf(a, P[a][h][i]), rowOf(a, g)]));
+      // 前の時刻にあって、この時刻に続かない枝も、親の行のまま描かれる部分はないため数えない
+    }
+    for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length; j++) {
+      const [a1, b1, c1] = E[i], [a2, b2, c2] = E[j];
+      if ((b1 - b2) * (c1 - c2) < 0) a1 === a2 ? self++ : n++;
+    }
+  }
+  return { n, self };
+}
+function initialOrder(M) {   // 会社ごとに、基本の行の直後に、その会社が最初に加わる集まりを置く
+  const order = [], placed = new Set();
+  const first = a => Math.min(...M.groups.filter(g => g.members.some(m => m.id === a)).map(g => Math.min(...g.members.filter(m => m.id === a).map(m => m.from))));
+  for (const a of M.actors.slice().sort((p, q) => first(p) - first(q))) {
+    order.push('a:' + a);
+    for (const g of M.groups.filter(g => g.members.some(m => m.id === a)).sort((p, q) => Math.min(...p.members.map(m => m.from)) - Math.min(...q.members.map(m => m.from))))
+      if (!placed.has(g.id)) { placed.add(g.id); order.push('g:' + g.id); }
+  }
+  return order;
+}
+function optimize(M, ms = 2500) {
+  const cost = (o, f) => { const R = rowsFrom(M, o, f), P = parents(M, R.rowOf), c = crossings(M, R.rowOf, P); return c.n * 10 + c.self * 3; };
+  let order = initialOrder(M), flips = new Set(), best = cost(order, flips);
+  const t0 = performance.now();
+  let improved = true;
+  while (improved && performance.now() - t0 < ms) {
+    improved = false;
+    for (let i = 0; i + 1 < order.length; i++) {   // 隣どうしの入れ替え
+      const o = order.slice(); [o[i], o[i + 1]] = [o[i + 1], o[i]];
+      const c = cost(o, flips); if (c < best) { best = c; order = o; improved = true; }
+    }
+    for (let k = 0; k < order.length * 2 && performance.now() - t0 < ms; k++) {   // 1 つを別の位置へ移す
+      const i = Math.floor(Math.random() * order.length), j = Math.floor(Math.random() * order.length); if (i === j) continue;
+      const o = order.slice(); o.splice(j, 0, o.splice(i, 1)[0]);
+      const c = cost(o, flips); if (c < best) { best = c; order = o; improved = true; }
+    }
+    for (const g of M.groups) {   // 束の中の上下の入れ替え
+      const f = new Set(flips); f.has(g.id) ? f.delete(g.id) : f.add(g.id);
+      const c = cost(order, f); if (c < best) { best = c; flips = f; improved = true; }
+    }
+  }
+  return { order, flips };
+}
+
+// ---- 4. 描画 ----------------------------------------------------------------
+const svg = $('fig');
+let cur = null;
+function render(key) {
+  const M = build(BRANCH[key]);
+  const { order, flips } = optimize(M);
+  const { rowOf, H } = rowsFrom(M, order, flips), P = parents(M, rowOf), c = crossings(M, rowOf, P);
+  const W = 1500, span = NOWD - M.ds.t0, X = t => ML + (t - M.ds.t0) / span * (W - ML - MR);
+  let out = '';
+  // 時間軸
+  for (let y = Math.ceil(M.ds.t0 / 5) * 5; y <= NOWD; y += 5) out += `<line x1="${X(y)}" x2="${X(y)}" y1="40" y2="${H - 20}" stroke="#EEF0F2"/><text class="yr" x="${X(y)}" y="32" text-anchor="middle">${y}</text>`;
+  // 束の背景帯と名前
+  for (const g of M.groups) {
+    const ys = g.members.map(m => rowOf(m.id, g.id)), y0 = Math.min(...ys) - 6, y1 = Math.max(...ys) + 6;
+    const fr = Math.max(M.ds.t0, Math.min(...g.members.map(m => m.from))), to = Math.min(NOWD, Math.max(...g.members.map(m => m.to)));
+    out += `<rect x="${X(fr)}" y="${y0}" width="${X(to) - X(fr)}" height="${y1 - y0}" rx="5" fill="${BAND}"/>`
+         + `<text class="gl" x="${X(fr) + 3}" y="${y0 - 3}" fill="${INK}">${esc(g.label)}</text>`;
+  }
+  // 会社の木
+  for (const a of M.actors) {
+    const l = byId[a]; let d = '';
+    M.node[a].forEach((ns, h) => {
+      if (!ns) return;
+      const xa = X(M.T[h]), xb = X(M.T[h + 1]);
+      ns.forEach((g, i) => {
+        const y = rowOf(a, g), p = P[a][h][i];
+        if (p !== null && p !== undefined) { const yp = rowOf(a, p); d += `M${xa - CW} ${yp}C${xa - CW / 2} ${yp} ${xa - CW / 2} ${y} ${xa} ${y}`; } else d += `M${xa} ${y}`;
+        d += `L${xb - (h + 1 < M.T.length - 1 && !(M.node[a][h + 1] || []).includes(g) ? CW : 0)} ${y}`;
+      });
+    });
+    const firstH = M.node[a].findIndex(ns => ns), y0 = rowOf(a, M.node[a][firstH][0]);
+    const lastNs = M.node[a][M.node[a].length - 1] || [];
+    out += `<g class="actor" data-id="${esc(a)}"><path d="${d}" stroke="${l.c}" stroke-width="3.2"/><path d="${d}" stroke="transparent" stroke-width="12"/>`
+         + `<text class="act" x="${X(M.T[firstH]) - 8}" y="${y0 + 4}" text-anchor="end" fill="${INK}">${esc(l.last || l.first)}</text>`
+         + lastNs.map(g => { const gg = M.groups[g], br = g === -1 ? '' : (gg.members.find(m => m.id === a) || {}).branch;
+             return `<text class="br" x="${W - MR + 8}" y="${rowOf(a, g) + 4}"><tspan fill="${INK}" font-weight="700">${esc(l.last || l.first)}</tspan>${br ? '　' + esc(br) : ''}</text>`; }).join('')
+         + `</g>`;
+  }
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = out;
+  cur = { M, rowOf };
+  const branched = M.actors.filter(a => M.node[a].some(ns => ns && ns.length > 1)).length;
+  $('stat').innerHTML = `会社 <b>${M.actors.length}</b> 社（うち枝分かれ <b>${branched}</b> 社）　集まり <b>${M.groups.length}</b>　交差 <b>${c.n}</b> 回`;
+  for (const b of $('sets').children) b.setAttribute('aria-pressed', b.dataset.k === key);
+}
+$('sets').innerHTML = Object.entries(BRANCH).map(([k, v]) => `<button type="button" data-k="${k}">${esc(v.name)}</button>`).join('');
+$('sets').onclick = e => { const b = e.target.closest('button'); if (b) render(b.dataset.k); };
+const sw = body => `<svg width="46" height="22" viewBox="0 0 46 22" fill="none" stroke="${SUB}" stroke-width="3" stroke-linecap="round">${body}</svg>`;
+$('legend').innerHTML = [
+  [sw('<path d="M2 11H14C22 11 22 4 30 4H44M14 11C22 11 22 18 30 18H44"/>'), '枝分かれ（同時に 2 つの集まりに属する）'],
+  [sw(`<rect x="8" y="1" width="30" height="20" rx="5" fill="${BAND}" stroke="none"/><path d="M2 7H44M2 15H44"/>`), '集まり（直通運転の組、またはカード）'],
+].map(([s, t]) => `<span>${s}${t}</span>`).join('');
+// 線に触れると、その会社の全ての枝と、同じ集まりの会社を強調する
+const tip = $('tip');
+svg.addEventListener('pointermove', e => {
+  const el = e.target.closest && e.target.closest('.actor');
+  if (!el) { svg.classList.remove('hl'); tip.hidden = true; return; }
+  const a = el.dataset.id, { M } = cur, gs = M.groups.filter(g => g.members.some(m => m.id === a)), mates = new Set([a, ...gs.flatMap(g => g.members.map(m => m.id))]);
+  svg.classList.add('hl'); for (const x of svg.querySelectorAll('.actor')) x.classList.toggle('on', mates.has(x.dataset.id));
+  const ym = t => Math.floor(t) + '年';
+  tip.innerHTML = `<b>${esc(byId[a].last || byId[a].first)}</b>` + gs.map(g => { const m = g.members.find(m => m.id === a); return `<div>${esc(g.label)}：${ym(m.from)}〜${m.to > NOWD ? '現在' : ym(m.to)}</div>`; }).join('');
+  tip.hidden = false; tip.style.left = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8) + 'px'; tip.style.top = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8) + 'px';
+});
+svg.addEventListener('pointerleave', () => { svg.classList.remove('hl'); tip.hidden = true; });
+render('B');
+</script>
+</html>

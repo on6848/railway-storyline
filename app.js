@@ -179,8 +179,16 @@ function layout(relKey, opt = {}) {
   const legalKey = new Map();
   for (const s of LEGAL) { const ids = [s.anchor, ...s.members.map(m => m.id)]; for (const id of ids) legalKey.set(root0(byId[id]).id, root0(byId[s.anchor]).id); }
   const root = l => { const r = root0(l); return legalKey.get(r.id) || r.id; };
+  // 日本の情勢の段（図の一番上）：文字が重ならない行に上から詰める
+  const SITU_TOP = TOP, rowEnd = [], situ = [];
+  for (const [a, b, name, , hi] of SITU) {
+    const [x0, x1] = spanX(a, b), label = name + ' ' + a.slice(0, 4) + (b ? '–' + b.slice(2, 4) : '');
+    let r = 0; while (rowEnd[r] > x0 - 14) r++;
+    rowEnd[r] = x1 + 8 + textW(label);
+    situ.push({ x0, x1, y: SITU_TOP + r * 24, label, hi, period: !!b });
+  }
   const Y = new Map(), groupTop = [];
-  let y = TOP;
+  let y = SITU_TOP + rowEnd.length * 24 + GGAP;
   for (const [gi, [, lines]] of groups.entries()) {
     groupTop.push(y);
     let prev = null;
@@ -190,7 +198,6 @@ function layout(relKey, opt = {}) {
     }
     if (lines.length) y += GGAP - ROW;
   }
-  const SITU_TOP = y;
   const shown = LINES.filter(l => Y.has(l.id));
 
   // セッションの中の位置。法人のセッションは data.js の指定、ほかは行の順から決める。
@@ -235,15 +242,7 @@ function layout(relKey, opt = {}) {
     for (let x = xi; x < l.x1; x++) ys.push(yAt(l, x));
     geo.set(l.id, { xi, ys, ya: yAt(l, l.x0), yb: yAt(l, l.x1), home: Y.get(l.id), curved: !!(l.into || l.from || mem.get(l.id).length) });
   }
-  // 日本の情勢の段：文字が重ならない行に上から詰める
-  const rowEnd = [], situ = [];
-  for (const [a, b, name, , hi] of SITU) {
-    const [x0, x1] = spanX(a, b), label = name + ' ' + a.slice(0, 4) + (b ? '–' + b.slice(2, 4) : '');
-    let r = 0; while (rowEnd[r] > x0 - 14) r++;
-    rowEnd[r] = x1 + 8 + textW(label);
-    situ.push({ x0, x1, y: SITU_TOP + r * 24, label, hi, period: !!b });
-  }
-  const AXIS_Y = SITU_TOP + rowEnd.length * 24 + 14;
+  const AXIS_Y = y + 4;
   return { relKey, rel, isBase, opt, groups, groupTop, sessions, inRel, shown, geo, order, situ, SITU_TOP, AXIS_Y, H: AXIS_Y + 44 };
 }
 
