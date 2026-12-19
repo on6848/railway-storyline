@@ -2,7 +2,7 @@
 // セッション（線を近づける集まり）の定義は、切り替えボタンで選ぶ。
 
 // ---- 共通の定数と関数 -------------------------------------------------------
-const ML = 150, FAM = 10, ROW = 26, LW = 5, GAP = 6, CW = 18, TOP = 104, GGAP = 84, LEAD = 30;
+const ML = 150, FAM = 10, ROW = 26, LW = 5, CW = 18, TOP = 104, GGAP = 84, LEAD = 30;
 // 横軸は区間ごとに 1 年の幅（px）を変える。[開始年, 1年の幅]
 const SCALE = [[1870, 5], [1900, 12], [1910, 5], [1935, 24], [1950, 3], [1985, 14], [1990, 6], [2027, 0]];
 const rate = y => SCALE.filter(s => s[0] <= y).pop()[1];   // findLast は古い iOS の Safari にないため使わない
@@ -30,6 +30,12 @@ const link = u => /^https?:\/\//.test(u) ? `<a href="${esc(u)}">${esc(u)}</a>` :
 const INK = '#1F2933', SUB = '#5B6670', HI = '#FBE9C8', HI_INK = '#C9821A', BAND = '#DDE1E6';
 const spanX = (a, b) => [X(D(a)), b ? X(D(b) + (b.length > 4 ? 0 : 1)) : X(D(a))];   // 年のみの終了は年末まで
 const svg = document.getElementById('fig');
+// 線の太さ：営業キロを 10 倍ごとの 4 段階に分ける（10km 未満、10〜100km、100〜1,000km、1,000km 以上）。
+// 営業キロの値がない線（現存しない会社、施設のみを持つ事業者の一部）は、最も細い段階にする。
+const TIERS = [[0, 3, '10km 未満'], [10, 4.5, '10〜100km'], [100, 6.5, '100〜1,000km'], [1000, 9, '1,000km 以上']];
+let thick = true;
+const widthOf = l => { if (!thick) return LW; const k = SIZE.km[l.id]; return k == null ? TIERS[0][1] : TIERS.filter(t => k >= t[0]).pop()[1]; };
+const gap = () => thick ? 10 : 6;   // 束の中の線の間隔。太い線どうしが重ならない値にする
 const $ = id => document.getElementById(id);
 
 // セッションの定義の一覧。base は「法人別」（合併していた期間）で、ほかの定義でも常に描く。
@@ -147,7 +153,7 @@ function layout(relKey, opt = {}) {
       const off = s.legal ? m.off : ms.indexOf(l.id) - ai;
       const xa = X(D(m.from)), xb = m.to ? X(D(m.to)) : Infinity;
       if (xb <= l.x0 || xa >= l.x1) continue;
-      const slot = { id: l.id, ty: s.anchorY + off * GAP, xa: Math.max(xa, l.x0), xb, x1: Math.min(xb, l.x1), born: xa <= l.x0, from: m.from, to: m.to };
+      const slot = { id: l.id, ty: s.anchorY + off * gap(), xa: Math.max(xa, l.x0), xb, x1: Math.min(xb, l.x1), born: xa <= l.x0, from: m.from, to: m.to };
       mem.get(l.id).push(slot); s.slots.push(slot);
     }
   }
@@ -283,7 +289,7 @@ function draw(L) {
   let bands = '', names = '';
   for (const s of L.sessions) {
     if (!s.slots.length) continue;
-    const P = LW / 2 + 5, tys = [...s.slots.map(m => m.ty), ...(s.legal ? [s.anchorY] : [])];
+    const P = (thick ? 9 : LW) / 2 + 5, tys = [...s.slots.map(m => m.ty), ...(s.legal ? [s.anchorY] : [])];
     for (const m of s.slots) {
       const y0 = (s.legal ? Math.min(s.anchorY, m.ty) : m.ty) - P, y1 = (s.legal ? Math.max(s.anchorY, m.ty) : m.ty) + P;
       bands += `<rect x="${m.xa}" y="${y0}" width="${Math.max(0, Math.min(m.x1, XE) - m.xa)}" height="${y1 - y0}" rx="${s.legal ? 8 : 5}" fill="${BAND}"/>`;
@@ -312,7 +318,7 @@ function draw(L) {
   // 線・設立の印・社名・ロゴ。セッションに入らない線は薄くする（「法人別」以外）。
   for (const l of L.shown) {
     const g = L.geo.get(l.id), d = pathOf(l, g), dim = !isBase && !L.inRel.has(l.id);
-    out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis" d="${d}" stroke="${l.c}"/><path class="hit" d="${d}"/>`;
+    out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis" d="${d}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"/><path class="hit" d="${d}"/>`;
     if (!l.from) out += `<circle cx="${l.x0}" cy="${g.ya}" r="4.6" fill="#fff" stroke="${l.c}" stroke-width="2.6"/>`
                       + `<text class="lab first" x="${l.x0 - 11}" y="${g.ya + 4}" text-anchor="end" fill="${SUB}">${esc(l.first)}</text>`;
     if (!l.end) out += `<path class="lead" d="${leadOf(l, g.yb, g.home)}" stroke="${l.c}"/>`
@@ -404,6 +410,7 @@ $('tabs').innerHTML = Object.entries(RELS).map(([k, r]) => `<button type="button
 let relNow = RELS[location.hash.slice(1)] ? location.hash.slice(1) : 'base';
 $('tabs').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.rel === relNow) return; relNow = b.dataset.rel; history.replaceState(null, '', '#' + relNow); show(relNow); };
 $('hide').onchange = () => show(relNow);
+$('thick').onchange = () => { thick = $('thick').checked; if (mode === 'story') show(relNow); };
 addEventListener('keydown', e => {   // 左右の矢印キーで定義を切り替える（入力欄の操作中は除く）
   if (e.target.closest && e.target.closest('input, select, textarea') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
   const ks = Object.keys(RELS), i = (ks.indexOf(relNow) + (e.key === 'ArrowRight' ? 1 : ks.length - 1)) % ks.length;
@@ -570,6 +577,7 @@ $('legend').innerHTML = [
   [sw('<path d="M2 16H44M2 5H20C30 5 30 16 40 16"/>'), '吸収'],
   [sw(`<rect x="9" y="1" width="28" height="20" rx="7" fill="${BAND}" stroke="none"/><path d="M2 3C7 3 7 8 12 8H34C39 8 39 3 44 3M2 14H44"/>`), 'セッションに属する期間'],
   [sw('<path d="M2 11H18C28 11 28 4 44 4M18 11C28 11 28 18 44 18"/>'), '分割'],
+  [sw(TIERS.map((t, i) => `<path d="M${2 + i * 11} 11h8" stroke-width="${t[1]}" stroke-linecap="butt"/>`).join('')), '線の太さ＝営業キロ（' + TIERS.map(t => t[2]).join('／') + '）'],
   [sw(`<path d="M2 11H44" stroke="${OLD}"/>`), '現存しない会社'],
   [sw(`<path d="M2 11H44" stroke="${PLAIN}"/>`), 'ロゴから色を取得していない会社'],
   [sw('<rect x="6" y="6" width="34" height="10" rx="5" fill="#AEB6BE" stroke="none"/>'), '情勢（期間）'],

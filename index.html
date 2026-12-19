@@ -58,7 +58,7 @@
   .ln { transition: opacity .2s; cursor: pointer; }
   #fig.hl .ln:not(.on) { opacity: .12; }
   #fig.hl .ln.on.far { opacity: .38; }
-  #fig.hl .ln.self path.vis { stroke-width: 8; }
+  #fig.hl .ln.self path.vis { filter: brightness(.82); }
   #fig.hl .ln.self text { font-weight: 700; }
   #fig .fade { animation: fadein .5s ease both; }
   #fig.moving .fade { animation: fadein .45s .75s ease both; }
@@ -108,6 +108,7 @@
   </div>
   <div class="row sub">
     <span id="reldesc"></span>
+    <label><input type="checkbox" id="thick" checked> 線の太さを営業キロにする</label>
     <label id="hidewrap" hidden><input type="checkbox" id="hide"> セッションに入らない会社を隠す</label>
     <label class="search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg><input id="find" list="names" placeholder="社名で探す" autocomplete="off"></label>
     <datalist id="names"></datalist>
@@ -122,6 +123,7 @@
 </figure>
 <p class="note-p unvp" id="nodate"></p>
 <p class="note-p">※ 路線図は、「国土数値情報（鉄道データ）」（国土交通省、2025年度版）をもとに作成した。出典：国土交通省国土数値情報ダウンロードサイト（https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html）</p>
+<p class="note-p">※ 線の太さは、国土交通省「鉄道統計年報」（令和6年度）の営業キロを、10倍ごとの4段階に分けた値である。営業キロの値がない線は、最も細い段階で描いた。</p>
 <p class="note-p">※ 線の色は、現存する会社ではロゴの色である。ロゴの画像は Wikimedia Commons から取得した。ロゴは各社の商標である。</p>
 
 <h2><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>セッションの定義の比較</h2>
@@ -155,6 +157,7 @@
 <script src="data-auto.js" defer></script>
 <script src="data-relations.js" defer></script>
 <script src="data-order.js" defer></script>
+<script src="data-size.js" defer></script>
 <script src="app.js" defer></script>
 
 </html>
