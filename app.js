@@ -214,6 +214,9 @@ function layout(relKey, opt = {}) {
     const ms = [...new Set(s.members.map(m => m.id))].filter(id => Y.has(id)).sort((a, b) => Y.get(a) - Y.get(b));
     s.slots = [];
     if (ms.length < 2 && !s.legal) continue;
+    // 法人のセッションの線が、ほかの定義の並びで離れた行にある場合（色相など）は描かない。
+    // 離れた行の線を一時期だけ寄せると、ほかの線を横切る長い移動と、線の入らない空の帯が残るため。
+    if (s.legal && !isBase && (Y.get(ms[ms.length - 1]) - Y.get(ms[0])) / ROW > ms.length + 1) continue;
     const anchor = s.anchor || ms[Math.floor((ms.length - 1) / 2)], ai = ms.indexOf(anchor);
     s.anchorY = Y.get(anchor);
     for (const m of s.members) {
@@ -371,7 +374,9 @@ function draw(L) {
 
   // セッションの背景帯と名前（切り替えのときは、線が動いたあとに現れる）
   let bands = '', names = '';
-  const placed = [];   // 名前を置いた範囲
+  // 名前を置いた範囲。線の始まりの社名は位置が決まっているため、改称の名前を探す前に全て登録しておく
+  // （登録しないと、後で描く線の始まりの社名と、先に置いた改称の名前が重なる）。
+  const placed = L.shown.filter(l => !l.from).map(l => { const g = L.geo.get(l.id), w = textW(l.first) * 0.8; return [l.x0 - 11 - w, g.ya - 6, l.x0 - 11, g.ya + 6]; });
   noLabel.length = 0;   // 置き場所がなく名前を出せなかった改称（検査で数える）（改称の名前を、セッションの名前とほかの改称の名前に重ねない）
   for (const s of L.sessions) {
     if (!s.slots.length) continue;
