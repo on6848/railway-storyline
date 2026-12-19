@@ -2,18 +2,25 @@
 // セッション（線を近づける集まり）の定義は、切り替えボタンで選ぶ。
 
 // ---- 共通の定数と関数 -------------------------------------------------------
-const ML = 150, FAM = 10, ROW = 26, LW = 5, CW = 18, TOP = 104, GGAP = 84, LEAD = 30;
+const ML = 150, FAM = 22, ROW = 26, LW = 5, CW = 18, TOP = 104, GGAP = 84, LEAD = 30;
 // 横軸は区間ごとに 1 年の幅（px）を変える。[開始年, 1年の幅]
-const SCALE = [[1870, 5], [1900, 12], [1910, 5], [1935, 24], [1950, 3], [1985, 14], [1990, 6], [2027, 0]];
-const rate = y => SCALE.filter(s => s[0] <= y).pop()[1];   // findLast は古い iOS の Safari にないため使わない
+// 横軸：1 年の幅を、その年の出来事（設立・吸収・分割・合併・改称）の数から決める。
+// 出来事が多い年ほど広くし、線の出入りが重ならないようにする。1 年の幅＝BASE＋PER×（前後 1 年を含めた出来事の数）。
+const Y0 = 1870, Y1 = 2027, BASEW = 3, PERW = 2.4, TOTALW = 1310;
+const evYears = [];
+for (const l of LINES) { evYears.push(+l.start.slice(0, 4)); if (l.end) evYears.push(+l.end.slice(0, 4)); for (const [d] of l.ren || []) evYears.push(+d.slice(0, 4)); }
+for (const s of SESSIONS) { evYears.push(+s.to.slice(0, 4)); for (const m of s.members) evYears.push(+m.from.slice(0, 4)); }
+const evCount = new Array(Y1 - Y0 + 1).fill(0);
+for (const y of evYears) if (y >= Y0 && y <= Y1) evCount[y - Y0]++;
+const rawW = evCount.map((_, i) => BASEW + PERW * ((evCount[i - 1] || 0) * .5 + evCount[i] + (evCount[i + 1] || 0) * .5));
+const kW = TOTALW / rawW.reduce((a, b) => a + b, 0);
+const YW = rawW.map(w => w * kW), YCUM = [0];
+for (const w of YW) YCUM.push(YCUM[YCUM.length - 1] + w);
+const rate = y => YW[Math.max(0, Math.min(YW.length - 1, Math.floor(y) - Y0))];
+const WIDE = YW.slice().sort((a, b) => a - b)[Math.floor(YW.length / 2)] * 1.8;   // 中央値の 1.8 倍以上の年を「広げた年」とする
 function X(t) {
-  let x = ML;
-  for (let i = 0; i < SCALE.length - 1; i++) {
-    const [a, r] = SCALE[i], b = SCALE[i + 1][0];
-    if (t <= b) return x + (t - a) * r;
-    x += (b - a) * r;
-  }
-  return x;
+  const u = Math.max(Y0, Math.min(Y1 + 1, t)) - Y0, i = Math.min(YW.length - 1, Math.floor(u));
+  return ML + YCUM[i] + (u - i) * YW[i];
 }
 const XE = X(2027);
 const D = s => { const [y, m = 1, d = 1] = String(s).split('-').map(Number); return y + (m - 1) / 12 + (d - 1) / 365; };
@@ -137,7 +144,11 @@ function layout(relKey, opt = {}) {
   }
   // 関係のない線どうしが隣に並んで近く見えないよう、親子のまとまりが変わる行の間を FAM だけ広げる
   // （「法人別」と、セッションに入らない会社のまとまり）。まとまりの中の順は、関係を表さない。
-  const root = l => { while (l.into || l.from) l = byId[l.into || l.from]; return l; };
+  const root0 = l => { while (l.into || l.from) l = byId[l.into || l.from]; return l; };
+  // 合併して 1 つの法人になった期間がある線どうし（大東急など）も、同じまとまりとして扱う
+  const legalKey = new Map();
+  for (const s of LEGAL) { const ids = [s.anchor, ...s.members.map(m => m.id)]; for (const id of ids) legalKey.set(root0(byId[id]).id, root0(byId[s.anchor]).id); }
+  const root = l => { const r = root0(l); return legalKey.get(r.id) || r.id; };
   const Y = new Map(), groupTop = [];
   let y = TOP;
   for (const [gi, [, lines]] of groups.entries()) {
@@ -282,24 +293,25 @@ function draw(L) {
   // 時間軸：目盛りと年の数字（図の上と下）
   const labeled = [];
   for (const y of [...Array(2027 - 1870).keys()].map(i => 1870 + i).sort((a, b) => (b % 10 === 0) - (a % 10 === 0))) {
-    const ok = y % 10 === 0 || (y % 5 === 0 && rate(y) >= 12);
+    const ok = y % 10 === 0 || (y % 5 === 0 && rate(y) >= WIDE);
     if (ok && labeled.every(v => Math.abs(X(v) - X(y)) >= 30)) labeled.push(y);
   }
   for (let y = 1870; y <= 2026; y++) {
     const r = rate(y), isL = labeled.includes(y);
-    if (!isL && !(r >= 12 || y % 5 === 0)) continue;
+    if (!isL && !(r >= WIDE || y % 5 === 0)) continue;
     if (isL) out += `<line x1="${X(y)}" x2="${X(y)}" y1="60" y2="${AXIS_Y}" stroke="#E4E7EA"/>`
                  + `<text class="yr" x="${X(y)}" y="54" text-anchor="middle" fill="${SUB}">${y}</text>`
                  + `<text class="yr" x="${X(y)}" y="${AXIS_Y + 24}" text-anchor="middle" fill="${INK}">${y}</text>`;
     out += `<line x1="${X(y)}" x2="${X(y)}" y1="${AXIS_Y}" y2="${AXIS_Y + (isL ? 8 : 4)}" stroke="${INK}"/>`;
   }
   out += `<path d="M${ML} ${AXIS_Y}H${XE + 14}m-7 -4l7 4l-7 4" stroke="${INK}" fill="none"/>`;
-  for (let i = 0; i < SCALE.length - 1; i++) if (SCALE[i][1] >= 12)   // 1年の幅を広げた区間は軸を太くする
-    out += `<line x1="${X(SCALE[i][0])}" x2="${X(SCALE[i + 1][0])}" y1="${AXIS_Y}" y2="${AXIS_Y}" stroke="${INK}" stroke-width="4"/>`;
+  for (let y = Y0; y <= Y1; y++) if (rate(y) >= WIDE)   // 1年の幅を広げた年は軸を太くする
+    out += `<line x1="${X(y)}" x2="${X(y + 1)}" y1="${AXIS_Y}" y2="${AXIS_Y}" stroke="${INK}" stroke-width="4"/>`;
   out += `<text x="${XE + 20}" y="${AXIS_Y + 4}" fill="${INK}">年</text>`;
 
   // セッションの背景帯と名前（切り替えのときは、線が動いたあとに現れる）
   let bands = '', names = '';
+  const placed = [];   // 名前を置いた範囲（改称の名前を、セッションの名前とほかの改称の名前に重ねない）
   for (const s of L.sessions) {
     if (!s.slots.length) continue;
     const P = (thick ? 9 : LW) / 2 + 5, tys = [...s.slots.map(m => m.ty), ...(s.legal ? [s.anchorY] : [])];
@@ -315,6 +327,8 @@ function draw(L) {
     }
     const xa0 = Math.min(...s.slots.map(m => m.xa)), x1m = Math.max(...s.slots.map(m => Math.min(m.x1, XE)));
     const top = Math.min(...tys) - P, bot = Math.max(...tys) + P;
+    { const w = textW(s.name) * 0.9, cx = (xa0 + x1m) / 2, by = s.below ? bot + 15 : top - 6;   // セッションの名前の範囲（改称の名前を重ねない）
+      if (s.legal) placed.push([cx - w / 2, by - 12, cx + w / 2, by + 3]); else placed.push([xa0 + 4, top - 16, xa0 + 4 + w, top - 1]); }
     names += s.legal
       ? `<text class="lab band" x="${(xa0 + x1m) / 2}" y="${s.below ? bot + 15 : top - 6}" text-anchor="middle" fill="${INK}">${esc(s.name)}</text>`
       : `<text class="lab band halo" x="${xa0 + 4}" y="${top - 4}" fill="${INK}">${esc(s.name)}</text>`;
@@ -340,10 +354,20 @@ function draw(L) {
     out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis" d="${d}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"/><path class="hit" d="${d}"/>`;
     if (!l.from) out += `<circle cx="${l.x0}" cy="${g.ya}" r="4.6" fill="#fff" stroke="${l.c}" stroke-width="2.6"/>`
                       + `<text class="lab first" x="${l.x0 - 11}" y="${g.ya + 4}" text-anchor="end" fill="${SUB}">${esc(l.first)}</text>`;
+    for (const [dt, nm] of l.ren || []) {   // 改称：線の上に短い縦線と、改称後の社名を出す（名前は、ほかの線と文字に重ならない位置に置く）
+      const x = X(D(dt)); if (x <= l.x0 || x >= l.x1) continue;
+      const i = Math.min(g.ys.length - 1, Math.max(0, Math.round(x - g.xi))), y = g.ys[i] ?? g.ya;
+      const w = textW(nm) * 0.8 + 4, cands = [[x + 3, y - 7], [x + 3, y + 16], [x - w - 3, y - 7], [x - w - 3, y + 16], [x + 3, y - 19], [x + 3, y + 28]];
+      const ok = ([tx, ty]) => !placed.some(b => tx < b[2] && b[0] < tx + w && ty - 10 < b[3] && b[1] < ty + 2)
+        && !L.shown.some(o => { const og = L.geo.get(o.id); for (let xx = Math.ceil(tx); xx < tx + w; xx += 3) { const k = xx - og.xi; if (k >= 0 && k < og.ys.length && og.ys[k] > ty - 11 && og.ys[k] < ty + 3) return true; } return false; });
+      const pos = cands.find(ok);
+      out += `<path class="renmk" d="M${x} ${y - 7}V${y + 7}" stroke="${INK}"/>`;
+      if (pos) { placed.push([pos[0], pos[1] - 10, pos[0] + w, pos[1] + 2]); out += `<text class="lab ren" x="${pos[0]}" y="${pos[1]}" fill="${SUB}">${esc(nm)}</text>`; }
+    }
     if (!l.end) out += `<path class="lead" d="${leadOf(l, g.yb, g.home)}" stroke="${l.c}"/>`
                      + (l.logo ? `<image href="logos/${esc(l.logo)}.svg" x="${LX + 6}" y="${g.home - 11}" width="72" height="22" preserveAspectRatio="xMinYMid meet"/>` : '')
                      + `<text class="lab now" x="${LX + (l.logo ? 86 : 6)}" y="${g.home + 4.5}" fill="${INK}">${esc(l.last)}</text>`;
-    else if (l.last) out += `<text class="lab last" x="${l.labelAt ? X(l.labelAt) : l.x1 - 12}" y="${g.yb - 9}" text-anchor="end" fill="${INK}">${esc(l.last)}</text>`;
+    else if (l.last && !l.ren) out += `<text class="lab last" x="${l.labelAt ? X(l.labelAt) : l.x1 - 12}" y="${g.yb - 9}" text-anchor="end" fill="${INK}">${esc(l.last)}</text>`;
     out += '</g>';
   }
   svg.innerHTML = out + `<g class="fade">${names}</g>`;
@@ -472,6 +496,7 @@ function tipFor(l) {
   const ss = cur.sessions.filter(s => s.slots.some(m => m.id === l.id));
   return `<b>${esc(l.last || l.first)}</b>`
     + `<div>${l.first && l.first !== l.last ? esc(l.first) + '　' : ''}${ym(l.start)}〜${l.end ? ym(l.end) : '現在'}</div>`
+    + (l.ren || []).map(([dt, nm]) => `<div class="s">${ym(dt)}　${esc(nm)}に改称</div>`).join('')
     + ss.map(s => { const m = s.slots.find(m => m.id === l.id); return `<div class="s">${esc(s.name)}：${ym(m.from)}〜${m.to ? ym(m.to) : '現在'}</div>`; }).join('')
     + ((cur.rel.detail || {})[l.id] || []).map(t => `<div class="d">${esc(t)}</div>`).join('')
     + (mode === 'map' && mapGeo.get(l.id) ? `<div class="d">路線（${mapGeo.get(l.id).routes}本）：${esc(mapGeo.get(l.id).names.slice(0, 8).join('、'))}${mapGeo.get(l.id).routes > 8 ? ' ほか' : ''}</div>` : '');
@@ -505,11 +530,16 @@ function buildMapGeo() {   // 線の id → { d: 路線の形, cx, cy: 位置の
   mapGeo = new Map();
   for (const [name, rs] of Object.entries(GEO)) {
     const id = OFFICIAL[name]; if (!byId[id]) continue;
-    let d = '', sx = 0, sy = 0, n = 0;
+    let d = '', sx = 0, sy = 0, n = 0, main = null, mainLen = -1;
     for (const [, lines] of rs) for (const ln of lines) {
-      d += 'M' + ln.map(([lo, la]) => { const x = mx(lo), y = my(la); sx += x; sy += y; n++; return x.toFixed(1) + ' ' + y.toFixed(1); }).join('L');
+      const pts = ln.map(([lo, la]) => [mx(lo), my(la)]);
+      d += 'M' + pts.map(([x, y]) => { sx += x; sy += y; n++; return x.toFixed(1) + ' ' + y.toFixed(1); }).join('L');
+      let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      if (len > mainLen) { mainLen = len; main = pts; }
     }
-    mapGeo.set(id, { d, cx: sx / n, cy: sy / n, routes: rs.length, names: rs.map(r => r[0]) });
+    // 変形に使う主な路線：最も長い折れ線を、西（左）から東（右）の向きにそろえる
+    if (main[0][0] > main[main.length - 1][0]) main = main.slice().reverse();
+    mapGeo.set(id, { d, cx: sx / n, cy: sy / n, routes: rs.length, names: rs.map(r => r[0]), main });
   }
 }
 function drawMap(L) {
@@ -544,15 +574,60 @@ function flyDots(pairs, vbFrom, vbTo, after) {
   svg.classList.add('moving');
   raf = requestAnimationFrame(step);
 }
+// 線の変形：Storyline の線と、地図の上の主な路線を、同じ数の点に分けて点ごとに補間する
+const NM = 72;
+function resample(pts, n = NM) {   // 折れ線を、長さが等しい n−1 区間に分ける
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const L = cum[cum.length - 1] || 1, out = [];
+  for (let k = 0, j = 1; k < n; k++) {
+    const t = L * k / (n - 1);
+    while (j < pts.length - 1 && cum[j] < t) j++;
+    const u = (t - cum[j - 1]) / ((cum[j] - cum[j - 1]) || 1);
+    out.push([pts[j - 1][0] + (pts[j][0] - pts[j - 1][0]) * u, pts[j - 1][1] + (pts[j][1] - pts[j - 1][1]) * u]);
+  }
+  return out;
+}
+function storyPts(L, l) { const g = L.geo.get(l.id); return [[l.x0, g.ya], ...g.ys.map((y, i) => [g.xi + i, y]), [l.x1, g.yb]]; }
+// toMap が true なら Storyline → 路線図、false なら逆向き。after は変形の終了時に呼ぶ。
+function morphLines(L, toMap, vbStory, vbMap, after) {
+  const NS = 'http://www.w3.org/2000/svg', g = document.createElementNS(NS, 'g');
+  g.setAttribute('class', 'morph');
+  const items = [];
+  for (const l of L.shown) {
+    const m = mapGeo.get(l.id);
+    const el = document.createElementNS(NS, 'path');
+    el.setAttribute('stroke', l.c); el.setAttribute('fill', 'none'); el.setAttribute('stroke-linecap', 'round'); el.setAttribute('stroke-linejoin', 'round');
+    const dim = !L.isBase && !L.inRel.has(l.id);
+    if (dim) el.setAttribute('opacity', '.3');
+    g.appendChild(el);
+    items.push({ el, a: resample(storyPts(L, l)), b: m ? resample(m.main) : null, w: widthOf(l) });
+  }
+  svg.innerHTML = ''; svg.appendChild(g);
+  const T = 1400, t0 = performance.now(), ease = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+  const sw = vbStory[2] / vbMap[2];   // 線の太さを画面の上で一定に保つための、viewBox の大きさの比
+  cancelAnimationFrame(raf);
+  svg.classList.add('moving');
+  const step = now => {
+    const u = Math.min(1, (now - t0) / T), e = ease(u), t = toMap ? e : 1 - e;   // t：0＝Storyline、1＝路線図
+    const vb = vbStory.map((v, i) => v + (vbMap[i] - v) * t);
+    svg.setAttribute('viewBox', vb.join(' '));
+    const k = vb[2] / vbStory[2];
+    for (const it of items) {
+      if (!it.b) { it.el.setAttribute('d', 'M' + it.a.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L')); it.el.style.opacity = 1 - t; it.el.setAttribute('stroke-width', it.w * k); continue; }
+      it.el.setAttribute('d', 'M' + it.a.map((p, i) => (p[0] + (it.b[i][0] - p[0]) * t).toFixed(1) + ' ' + (p[1] + (it.b[i][1] - p[1]) * t).toFixed(1)).join('L'));
+      it.el.setAttribute('stroke-width', (it.w * (1 - t) + 1.8 * t * sw) * k);
+    }
+    if (u < 1) raf = requestAnimationFrame(step); else { svg.classList.remove('moving'); after(); }
+  };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) after(); else raf = requestAnimationFrame(step);
+}
 function showMap(relKey, fromStory = null) {
   const L = layout(relKey, {});
   clearTimeout(crossT); cancelAnimationFrame(raf);
-  drawMap(L);
   const vb = viewBoxOf(mapView);
-  if (fromStory && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const pairs = fromStory.shown.filter(l => !l.end && mapGeo.has(l.id)).map(l => { const g = fromStory.geo.get(l.id), m = mapGeo.get(l.id); return [l, [l.x1, g.yb], [m.cx, m.cy]]; });
-    flyDots(pairs, [0, 0, W, fromStory.H], vb);
-  } else svg.setAttribute('viewBox', vb.join(' '));
+  const done = () => { drawMap(L); svg.setAttribute('viewBox', vb.join(' ')); };
+  if (fromStory) morphLines(fromStory, true, [0, 0, W, fromStory.H], vb, done); else done();
   cur = L;
   for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-pressed', b.dataset.rel === relKey);
   $('reldesc').textContent = L.rel.desc;
@@ -571,12 +646,8 @@ async function setMode(m) {
     mode = 'story';
     const L = layout(relNow, { hideOut: $('hide').checked && relNow !== 'base' });
     const vbFrom = svg.getAttribute('viewBox').split(' ').map(Number);
-    draw(L); cur = L;
-    for (const el of svg.querySelectorAll('.ln')) el.classList.add('enter');
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const pairs = L.shown.filter(l => !l.end && mapGeo.has(l.id)).map(l => { const g = L.geo.get(l.id), mm = mapGeo.get(l.id); return [l, [mm.cx, mm.cy], [l.x1, g.yb]]; });
-      flyDots(pairs, vbFrom, [0, 0, W, L.H]);
-    }
+    await new Promise(res => morphLines(L, false, [0, 0, W, L.H], vbFrom, res));
+    cur = null;
     show(relNow, { still: true });
   }
   $('mapbtn').setAttribute('aria-pressed', mode === 'map');
@@ -602,7 +673,7 @@ $('legend').innerHTML = [
   [sw('<rect x="6" y="6" width="34" height="10" rx="5" fill="#AEB6BE" stroke="none"/>'), '情勢（期間）'],
   [sw(`<path d="M23 5l6 6l-6 6l-6 -6z" fill="${INK}" stroke="none"/>`), '情勢（出来事）'],
   [sw(`<rect x="6" y="0" width="34" height="22" fill="${HI}" stroke="none"/><rect x="6" y="6" width="34" height="10" rx="5" fill="${HI_INK}" stroke="none"/>`), '合併・分割と時期が重なる、または直前の情勢'],
-  [sw('<path d="M2 11H44" stroke-width="1"/><path d="M14 11H32" stroke-width="4" stroke-linecap="butt"/>'), '1年の幅を広げた区間'],
+  [sw('<path d="M2 11H44" stroke-width="1"/><path d="M14 11H32" stroke-width="4" stroke-linecap="butt"/>'), '1年の幅を広げた年（出来事が多い年）'],
 ].map(([s, t]) => `<span>${s}${t}</span>`).join('');
 
 // 表1：線の始点・終点・合併期間と EXTRA から出来事を作る（同じ日付・同じ文は 1 行にまとめる）
