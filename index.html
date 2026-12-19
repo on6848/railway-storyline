@@ -85,7 +85,6 @@
   .ln.dim path.vis, .ln.dim circle, .ln.dim .lead { opacity: .28; }
   .ln.dim text { fill: #8A939C; font-weight: 400; }
   .ln path.xfer { fill: none; stroke-dasharray: 3 3; stroke-linecap: butt; }
-  .ln path.thin { fill: none; stroke-width: 1.2; stroke-linecap: round; }
 
   .ln .renmk { stroke-width: 1.4; fill: none; }
   #fig .ren { font-size: 10.5px; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
@@ -132,7 +131,14 @@
   <div class="row sub">
     <span id="reldesc"></span>
     <label><input type="checkbox" id="thick" checked> 線の太さを営業キロにする</label>
-    <label title="Tanahashi &amp; Ma 2012 の 6.2：上下に大きく移動する区間を細い線で描き、移動する線どうしの重なりを減らす"><input type="checkbox" id="deemph" checked> 大きな移動を細くする</label>
+    <label title="図を切り替えたときに同じ会社を追いやすくするため、図どうしの行の順を近づける方式">並びの方式
+      <select id="omethod">
+        <option value="none">図ごとに交差を最小化</option>
+        <option value="star">法人別に近づける</option>
+        <option value="all">全ての図どうしで近づける</option>
+        <option value="seq">隣のタブどうしで近づける</option>
+        <option value="subset">法人別・直通・IC の3図で近づける</option>
+      </select></label>
     <label id="hidewrap" hidden><input type="checkbox" id="hide"> セッションに入らない会社を隠す</label>
     <label class="search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg><input id="find" list="names" placeholder="社名で探す" autocomplete="off"></label>
     <datalist id="names"></datalist>
@@ -183,6 +189,7 @@
 <script src="data-auto.js" defer></script>
 <script src="data-relations.js" defer></script>
 <script src="data-order.js" defer></script>
+<script src="data-order-coupled.js" defer></script>
 <script src="data-size.js" defer></script>
 <script src="data-colors.js" defer></script>
 <script src="app.js" defer></script>

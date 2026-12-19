@@ -167,7 +167,7 @@ function layout(relKey, opt = {}) {
         if (mate.length) treeOrder.splice(Math.max(...mate) + 1, 0, id); else treeOrder.push(id);
       }
     }
-    const saved = opt.order || treeOrder || (opt.noSaved ? null : ORDER[relKey]);
+    const saved = opt.order || treeOrder || (opt.noSaved ? null : ((typeof COUPLED !== 'undefined' && COUPLED[orderMethod] || {})[relKey] || ORDER[relKey]));
     const sameSet = o => o && o.length === heur.length && new Set(o).size === o.length && o.every(id => finalOf.has(id));
     order = sameSet(saved) ? saved : heur;
     // 行：セッションに入る線を並べ、セッションに入らない子の線は、同じセッションのまとまりの外側の端に置く。
@@ -256,7 +256,7 @@ function layout(relKey, opt = {}) {
   for (const l of [...shown].sort((a, b) => depth(a) - depth(b))) {   // 親を先に計算する
     const xi = Math.ceil(l.x0 + 1e-6), ys = [];
     for (let x = xi; x < l.x1; x++) ys.push(yAt(l, x));
-    geo.set(l.id, { xi, ys, ya: yAt(l, l.x0), yb: yAt(l, l.x1), home: Y.get(l.id), curved: !!(l.into || l.from || mem.get(l.id).length) });
+    geo.set(l.id, { xi, ys, ya: yAt(l, l.x0), yb: yAt(l, l.x1), home: Y.get(l.id), row: Y.get(l.id), curved: !!(l.into || l.from || mem.get(l.id).length) });
   }
   // 右端の社名：線の終わりの真横（yb）に置く。隣の社名と重なる場合のみ、重なる社名の組をまとめて上下に広げ、
   // 組の位置は、各社名の理想の位置からのずれの平均が 0 になる所にする（順は yb の順のまま。引き出し線は交差しない）。
@@ -302,9 +302,9 @@ function countCrossings(L) {
 
 // 並びの探索：発見的な並びを初期値に、交差の数が減る「隣の入れ替え」と「1 つを別の位置へ移す」を採用していく。
 // 結果は optimize.js が data-order.js に保存する（ページを開くたびには計算しない）。
-function optimize(relKey, budgetMs = 60000) {
-  const t0 = performance.now(), cost = o => countCrossings(layout(relKey, { order: o }));
-  let order = layout(relKey, { noSaved: true }).order.slice(), best = cost(order);
+function optimize(relKey, budgetMs = 60000, cost = o => countCrossings(layout(relKey, { order: o })), init = null) {
+  const t0 = performance.now();
+  let order = (init || layout(relKey, { noSaved: true }).order).slice(), best = cost(order);
   const start = best;
   let improved = true, evals = 1;
   while (improved && performance.now() - t0 < budgetMs) {
@@ -323,6 +323,42 @@ function optimize(relKey, budgetMs = 60000) {
     }
   }
   return { order, start, best, evals, ms: Math.round(performance.now() - t0) };
+}
+
+// ---- ビューの間の並びの結合（docs/RQ-multi-relation.md）---------------------------------
+// 目的関数：Σ_r C_r(π_r) + λ Σ_{r<s} w_rs D(π_r, π_s)。C は交差の数、D は並び順の距離。
+// D：2つのビューに共通する線の組のうち、上下の順が逆になる組の割合（正規化した Kendall の τ 距離、0〜1）。
+const VIEWS6 = ['base', 'A', 'B', 'C', 'D', 'E'];
+const rankOf = L => { const ids = [...L.geo.keys()].sort((p, q) => L.geo.get(p).row - L.geo.get(q).row); return new Map(ids.map((id, i) => [id, i])); };
+function orderDist(ra, rb) {
+  const ids = [...ra.keys()].filter(id => rb.has(id)), n = ids.length; let bad = 0;
+  for (let i = 0; i < n; i++) { const a = ra.get(ids[i]), b = rb.get(ids[i]); for (let j = i + 1; j < n; j++) if ((a - ra.get(ids[j])) * (b - rb.get(ids[j])) < 0) bad++; }
+  return n > 1 ? bad / (n * (n - 1) / 2) : 0;
+}
+// 組の重み w_rs。方式：star＝法人別との組、all＝全ての組、seq＝切り替えの順（タブの順）で隣の組、subset＝選んだビューどうし
+const pairW = (method, r, s, sel) => method === 'star' ? +(r === 'base' || s === 'base')
+  : method === 'all' ? 1 : method === 'seq' ? +(Math.abs(VIEWS6.indexOf(r) - VIEWS6.indexOf(s)) === 1)
+  : method === 'subset' ? +(sel.includes(r) && sel.includes(s)) : 0;
+// 並びを動かせるビューは B・C・D（法人別は固定の行、資本は親子の木の順、色相は色相の順で決まるため）
+const FREE = ['B', 'C', 'D'];
+function coupledOptimize(method, lambda, budgetMs = 30000, rounds = 2, sel = VIEWS6, start = ORDER) {
+  const orders = {}, ranks = {};
+  for (const k of VIEWS6) { const L = layout(k, start[k] && FREE.includes(k) ? { order: start[k] } : {}); orders[k] = (L.order || []).slice(); ranks[k] = rankOf(L); }
+  const free = FREE.filter(k => method !== 'subset' || sel.includes(k));
+  for (let r = 0; r < rounds; r++) for (const k of free) {
+    const cost = o => { const L = layout(k, { order: o }), rk = rankOf(L);
+      return countCrossings(L) + lambda * VIEWS6.reduce((s, v) => s + (v === k ? 0 : pairW(method, k, v, sel) * orderDist(rk, ranks[v])), 0); };
+    orders[k] = optimize(k, budgetMs, cost, orders[k]).order;
+    ranks[k] = rankOf(layout(k, { order: orders[k] }));
+  }
+  return { orders: Object.fromEntries(free.map(k => [k, orders[k]])), ...coupledMetrics(orders) };
+}
+// 指標：ビューごとの交差の数と、全ての組の並び順の距離
+function coupledMetrics(orders) {
+  const L = Object.fromEntries(VIEWS6.map(k => [k, layout(k, orders[k] && FREE.includes(k) ? { order: orders[k] } : {})]));
+  const crossings = Object.fromEntries(VIEWS6.map(k => [k, countCrossings(L[k])])), rk = Object.fromEntries(VIEWS6.map(k => [k, rankOf(L[k])])), dist = {};
+  for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) dist[VIEWS6[i] + '-' + VIEWS6[j]] = +orderDist(rk[VIEWS6[i]], rk[VIEWS6[j]]).toFixed(3);
+  return { crossings, dist };
 }
 
 // StoryFlow（Liu et al. 2013）の 5.2 の並べ方：階層の制約のもとで、同じ親の節点を線の数が多い順に、
@@ -381,24 +417,11 @@ const pathFrom = (l, g, x) => { const i0 = Math.max(0, Math.ceil(x - g.xi)); if 
   let d = `M${g.xi + i0} ${g.ys[i0].toFixed(1)}`, py = g.ys[i0];
   for (let i = i0 + 1; i < g.ys.length; i++) { if (i < g.ys.length - 1 && Math.abs(g.ys[i] - py) < 0.05 && Math.abs(g.ys[i + 1] - g.ys[i]) < 0.05) continue; d += `L${g.xi + i} ${g.ys[i].toFixed(1)}`; py = g.ys[i]; }
   return d + `L${l.x1.toFixed(1)} ${g.yb.toFixed(1)}`; };
-// 移動の区間のうち、y の変位が DEEMPH_PX を超える区間の x の範囲を返す（6.2 の閾値。論文に値の記載がないため置き値）
-const DEEMPH_PX = 52;
-let deemph = true;
-function bigMoves(l, g) {
-  const out = []; let i = 0;
-  while (i < g.ys.length - 1) {
-    if (Math.abs(g.ys[i + 1] - g.ys[i]) < 0.05) { i++; continue; }
-    let j = i; while (j < g.ys.length - 1 && Math.abs(g.ys[j + 1] - g.ys[j]) >= 0.05) j++;
-    if (Math.abs(g.ys[j] - g.ys[i]) > DEEMPH_PX) out.push([g.xi + i + 1, g.xi + j - 1]);
-    i = j + 1;
-  }
-  return out.filter(([a, b]) => b > a);
-}
 const leadOf = (l, ye, home) => `M${l.x1} ${ye}C${l.x1 + LEAD / 2} ${ye} ${LX - LEAD / 2} ${home} ${LX} ${home}`;
 
 function draw(L) {
   const { AXIS_Y, H, isBase } = L;
-  let out = '', defs = '', evs = '';
+  let out = '', evs = '';
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   // 元号の帯
   ERAS.forEach(([n, y], i) => {
@@ -484,15 +507,8 @@ function draw(L) {
     // 分かれ方の区別：親の線がそのあとも続く場合は「線区の引き継ぎ」とし、分かれる曲線を点線にする。
     // 親の線がその日に終わる場合（国鉄の分割）は「分割」とし、実線のままにする。
     const par = l.from && byId[l.from], transfer = par && (!par.end || D(par.end) > D(l.start) + 1e-6);
-    // Tanahashi & Ma 2012 の 6.2（Deemphasizing Lines）：y の変位が閾値を超える移動の区間は、細い線で描く。
-    // 太い線は水平な区間のみに残し、移動する線どうしの重なりを減らす。
-    const big = deemph ? bigMoves(l, g) : [];
-    const mask = big.length ? ` mask="url(#mk-${esc(l.id)})"` : '';
-    if (big.length) defs += `<mask id="mk-${esc(l.id)}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/>${big.map(([x0, x1]) => `<rect x="${x0}" y="0" width="${x1 - x0}" height="${H}" fill="#000"/>`).join('')}</mask>`;
-    out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis" d="${transfer ? pathFrom(l, g, l.x0 + CW) : d}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"${mask}/>`
-         + (big.length ? `<path class="thin" d="${d}" stroke="${l.c}"/>` : '')
-         // 線区の引き継ぎの点線も、移動が閾値を超える場合は細くする（太い点線のまま残ると、細くした実線の中で目立つため）
-         + (transfer ? `<path class="xfer" d="${pathTo(l, g, l.x0 + CW)}" stroke="${l.c}" style="stroke-width:${deemph && Math.abs(g.ya - g.yb) > DEEMPH_PX ? 1.5 : Math.max(2, widthOf(l) - 1)}"/>` : '')
+    out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis" d="${transfer ? pathFrom(l, g, l.x0 + CW) : d}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"/>`
+         + (transfer ? `<path class="xfer" d="${pathTo(l, g, l.x0 + CW)}" stroke="${l.c}" style="stroke-width:${Math.max(2, widthOf(l) - 1)}"/>` : '')
          + `<path class="hit" d="${d}"/>`;
     // 出来事の点：分岐（線区の引き継ぎ・分割）で始まる線の始点と、合併・廃止で終わる線の終点。押すと出来事の文と出典を出す
     if (l.from) evs += `<circle class="ev" data-id="${esc(l.id)}" data-k="s" cx="${l.x0}" cy="${g.ya}" r="3.6" stroke="${l.c}"/>`;
@@ -519,7 +535,7 @@ function draw(L) {
     else if (l.last && !l.ren) out += `<text class="lab last" x="${l.labelAt ? X(l.labelAt) : l.x1 - 12}" y="${g.yb - 9}" text-anchor="end" fill="${INK}">${esc(l.last)}</text>`;
     out += '</g>';
   }
-  svg.innerHTML = `<defs>${defs}</defs>` + out + `<g class="fade">${names}</g><g class="evs">${evs}</g>`;
+  svg.innerHTML = out + `<g class="fade">${names}</g><g class="evs">${evs}</g>`;
 }
 
 // 切り替え：線を旧配置から新配置へ連続的に動かす。背景帯・名前・見出しは、線が動いたあとに現れる。
@@ -563,7 +579,9 @@ function show(relKey, opt = {}) {
   $('hidewrap').hidden = L.isBase;
   $('hue').hidden = relKey !== 'E'; if (relKey === 'E' && !$('hue').innerHTML) drawHueWheel();
   // 交差の数は、図を表示したあとで数える（表示を待たせないため）
-  $('stat').innerHTML = `セッションに入る線 <b>${pct(METRICS[relKey].cover)}</b>　交差 <b id="ncross">…</b> 回`;
+  const moved = old && old.relKey !== relKey ? orderDist(rankOf(old), rankOf(L)) : null;   // 前の図と上下の順が逆になる線の組の割合
+  $('stat').innerHTML = `セッションに入る線 <b>${pct(METRICS[relKey].cover)}</b>　交差 <b id="ncross">…</b> 回`
+    + (moved !== null ? `　前の図から順が入れ替わる組 <b>${pct(moved)}</b>` : '');
   crossT = setTimeout(() => { L.crossings = countCrossings(L); if (cur === L) $('ncross').textContent = L.crossings.toLocaleString(); }, 1000);
 }
 
@@ -601,11 +619,13 @@ function fillCrossings(keys) {
 
 // ---- 操作：切り替え・検索・強調・説明の表示 -----------------------------------
 $('tabs').innerHTML = Object.entries(RELS).map(([k, r]) => `<button type="button" data-rel="${k}" title="${esc(r.desc)}">${esc(r.short)}</button>`).join('');
+// 並びの方式：ビューの間で並びを近づけるかどうか（coupled.js の結果。docs/RQ-multi-relation.md）
+let orderMethod = 'none';
+$('omethod').onchange = () => { orderMethod = $('omethod').value; if (mode === 'story') show(relNow, { still: true }); };
 let relNow = RELS[location.hash.slice(1)] ? location.hash.slice(1) : 'base';
 $('tabs').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.rel === relNow) return; relNow = b.dataset.rel; history.replaceState(null, '', '#' + relNow); show(relNow); };
 $('hide').onchange = () => show(relNow);
 $('thick').onchange = () => { thick = $('thick').checked; if (mode === 'story') show(relNow); };
-$('deemph').onchange = () => { deemph = $('deemph').checked; if (mode === 'story') show(relNow); };
 addEventListener('keydown', e => {   // 左右の矢印キーで定義を切り替える（入力欄の操作中は除く）
   if (e.target.closest && e.target.closest('input, select, textarea') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
   const ks = Object.keys(RELS), i = (ks.indexOf(relNow) + (e.key === 'ArrowRight' ? 1 : ks.length - 1)) % ks.length;
