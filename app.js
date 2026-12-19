@@ -274,6 +274,12 @@ const pathOf = (l, g, t = 1, g0 = null, step = 1) => {   // t：旧配置 g0 か
   }
   return d;
 };
+// 線の一部の点列：pathTo は始点から x まで、pathFrom は x から終点まで
+const pathTo = (l, g, x) => { let d = `M${l.x0.toFixed(1)} ${g.ya.toFixed(1)}`; for (let i = 0; i < g.ys.length && g.xi + i <= x; i++) d += `L${g.xi + i} ${g.ys[i].toFixed(1)}`; return d; };
+const pathFrom = (l, g, x) => { const i0 = Math.max(0, Math.ceil(x - g.xi)); if (i0 >= g.ys.length) return pathOf(l, g);
+  let d = `M${g.xi + i0} ${g.ys[i0].toFixed(1)}`, py = g.ys[i0];
+  for (let i = i0 + 1; i < g.ys.length; i++) { if (i < g.ys.length - 1 && Math.abs(g.ys[i] - py) < 0.05 && Math.abs(g.ys[i + 1] - g.ys[i]) < 0.05) continue; d += `L${g.xi + i} ${g.ys[i].toFixed(1)}`; py = g.ys[i]; }
+  return d + `L${l.x1.toFixed(1)} ${g.yb.toFixed(1)}`; };
 const leadOf = (l, ye, home) => `M${l.x1} ${ye}C${l.x1 + LEAD / 2} ${ye} ${LX - LEAD / 2} ${home} ${LX} ${home}`;
 
 function draw(L) {
@@ -339,7 +345,7 @@ function draw(L) {
   L.groups.forEach(([name, lines], i) => {
     if (lines.length) heads += `<text class="lab grp" x="0" y="${L.groupTop[i] - 30}" fill="${INK}">${esc(name)}${isBase ? '' : `（${lines.filter(l => !l.end && (i === 0) === L.inRel.has(l.id)).length}社）`}</text>`;
   });
-  if (isBase) for (const [g, yr, t] of NOTES) heads += `<text class="lab note" x="${X(yr)}" y="${L.groupTop[GROUPS.findIndex(x => x[0] === g)] - 30}" text-anchor="middle" fill="${INK}">${esc(t)}</text>`;
+  if (isBase) for (const [g, yr, t, dy = 0] of NOTES) heads += `<text class="lab note" x="${X(yr)}" y="${L.groupTop[GROUPS.findIndex(x => x[0] === g)] - 30 + dy}" text-anchor="middle" fill="${INK}">${esc(t)}</text>`;
   heads += `<text class="lab grp" x="0" y="${L.SITU_TOP - 30}" fill="${INK}">日本の情勢</text>`;
   for (const s of L.situ) {
     heads += s.period ? `<rect x="${s.x0}" y="${s.y - 5}" width="${s.x1 - s.x0}" height="10" rx="5" fill="${s.hi ? HI_INK : '#AEB6BE'}"/>`
@@ -351,7 +357,12 @@ function draw(L) {
   // 線・設立の印・社名・ロゴ。セッションに入らない線は薄くする（「法人別」以外）。
   for (const l of L.shown) {
     const g = L.geo.get(l.id), d = pathOf(l, g), dim = !isBase && !L.inRel.has(l.id);
-    out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis" d="${d}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"/><path class="hit" d="${d}"/>`;
+    // 分かれ方の区別：親の線がそのあとも続く場合は「線区の引き継ぎ」とし、分かれる曲線を点線にする。
+    // 親の線がその日に終わる場合（国鉄の分割）は「分割」とし、実線のままにする。
+    const par = l.from && byId[l.from], transfer = par && (!par.end || D(par.end) > D(l.start) + 1e-6);
+    out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis" d="${transfer ? pathFrom(l, g, l.x0 + CW) : d}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"/>`
+         + (transfer ? `<path class="xfer" d="${pathTo(l, g, l.x0 + CW)}" stroke="${l.c}" style="stroke-width:${Math.max(2, widthOf(l) - 1)}"/>` : '')
+         + `<path class="hit" d="${d}"/>`;
     if (!l.from) out += `<circle cx="${l.x0}" cy="${g.ya}" r="4.6" fill="#fff" stroke="${l.c}" stroke-width="2.6"/>`
                       + `<text class="lab first" x="${l.x0 - 11}" y="${g.ya + 4}" text-anchor="end" fill="${SUB}">${esc(l.first)}</text>`;
     for (const [dt, nm] of l.ren || []) {   // 改称：線の上に短い縦線と、改称後の社名を出す（名前は、ほかの線と文字に重ならない位置に置く）
@@ -666,7 +677,8 @@ $('legend').innerHTML = [
   [sw(`<path d="M8 11H44"/><circle cx="7" cy="11" r="4.2" fill="#fff" stroke-width="2.4"/>`), '設立'],
   [sw('<path d="M2 16H44M2 5H20C30 5 30 16 40 16"/>'), '吸収'],
   [sw(`<rect x="9" y="1" width="28" height="20" rx="7" fill="${BAND}" stroke="none"/><path d="M2 3C7 3 7 8 12 8H34C39 8 39 3 44 3M2 14H44"/>`), 'セッションに属する期間'],
-  [sw('<path d="M2 11H18C28 11 28 4 44 4M18 11C28 11 28 18 44 18"/>'), '分割'],
+  [sw('<path d="M2 11H18C28 11 28 4 44 4M18 11C28 11 28 18 44 18"/>'), '分割（元の会社はその日に消滅）'],
+  [sw('<path d="M2 15H44"/><path d="M14 15C24 15 24 5 34 5" stroke-dasharray="3 3"/><path d="M34 5H44"/>'), '線区の引き継ぎ（元の会社は存続）'],
   [sw(TIERS.map((t, i) => `<path d="M${2 + i * 11} 11h8" stroke-width="${t[1]}" stroke-linecap="butt"/>`).join('')), '線の太さ＝営業キロ（' + TIERS.map(t => t[2]).join('／') + '）'],
   [sw(`<path d="M2 11H44" stroke="${OLD}"/>`), '現存しない会社'],
   [sw(`<path d="M2 11H44" stroke="${PLAIN}"/>`), 'ロゴから色を取得していない会社'],
