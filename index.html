@@ -13,7 +13,7 @@
   h2 svg { width: 20px; height: 20px; stroke: #1F2933; fill: none; stroke-width: 1.8; }
   p { margin: 0 0 10px; max-width: 60em; }
   .lead { font-size: 17px; font-weight: 700; }
-  figure { margin: 28px 0 0; overflow-x: auto; }
+  figure { margin: 16px 0 0; overflow-x: auto; }
   figcaption, caption { font-size: 13px; text-align: center; margin: 10px 0; }
   #fig { min-width: 1100px; width: 100%; height: auto; display: block; }
   #fig text { font-size: 12.5px; }
@@ -26,11 +26,33 @@
   #fig .band { font-size: 12px; font-weight: 700; }
   .ln path.vis, .ln path.hit { fill: none; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
   .ln path.hit { stroke: transparent; stroke-width: 14; }
-  .ln:hover path.vis { stroke-width: 8; }
-  .pick { margin: 24px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; }
-  .pick label { font-weight: 700; }
-  .pick select { font: inherit; padding: 4px 8px; border: 1px solid #8A939C; border-radius: 6px; background: #fff; }
-  #reldesc { color: #5B6670; }
+  .bar { position: sticky; top: 0; z-index: 5; margin: 24px -28px 0; padding: 10px 28px; background: rgba(255,255,255,.94); backdrop-filter: blur(6px); border-bottom: 1px solid #E4E7EA; }
+  .bar .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 14px; }
+  .bar .sub { margin-top: 6px; font-size: 13px; color: #5B6670; }
+  .bar .lbl { font-weight: 700; }
+  #tabs { display: inline-flex; border: 1px solid #8A939C; border-radius: 8px; overflow: hidden; }
+  #tabs button { font: inherit; padding: 5px 14px; border: 0; border-left: 1px solid #8A939C; background: #fff; color: #1F2933; cursor: pointer; transition: background .15s; }
+  #tabs button:first-child { border-left: 0; }
+  #tabs button:hover { background: #F0F2F4; }
+  #tabs button[aria-pressed="true"] { background: #1F2933; color: #fff; font-weight: 700; }
+  #tabs button:focus-visible, #find:focus-visible { outline: 2px solid #1F4E79; outline-offset: 2px; }
+  #stat { margin-left: auto; font-variant-numeric: tabular-nums; }
+  #reldesc { flex: 1 1 280px; }
+  .search { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #8A939C; border-radius: 8px; padding: 3px 8px; background: #fff; }
+  .search svg { width: 15px; height: 15px; stroke: #5B6670; fill: none; stroke-width: 2; }
+  #find { font: inherit; border: 0; outline: 0; width: 11em; background: transparent; }
+  #find.miss { color: #B42318; }
+  #tip { position: fixed; z-index: 9; max-width: 340px; padding: 8px 10px; background: #fff; border: 1px solid #8A939C; border-radius: 8px; font-size: 13px; line-height: 1.5; pointer-events: none; }
+  #tip .s { color: #5B6670; }
+  .ln { transition: opacity .2s; cursor: pointer; }
+  #fig.hl .ln:not(.on) { opacity: .12; }
+  #fig.hl .ln.self path.vis { stroke-width: 8; }
+  #fig.hl .ln.self text { font-weight: 700; }
+  #fig .fade { animation: fadein .5s ease both; }
+  #fig.moving .fade { animation: fadein .45s .75s ease both; }
+  #fig .ln.enter { animation: fadein .5s .5s ease both; }
+  @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #fig .fade, #fig .ln.enter { animation: none; } }
   .ln.dim path.vis, .ln.dim circle, .ln.dim .lead { opacity: .28; }
   .ln.dim text { fill: #8A939C; font-weight: 400; }
   .ln .lead { fill: none; stroke-width: 1.2; opacity: .55; }
@@ -57,11 +79,20 @@
 <p class="lead">国有鉄道は1906〜07年に私鉄5社を吸収し、1987年に7社へ分割された。東急・小田急・京急・京王・阪急・京阪・近鉄・南海の8社は1942〜44年に3つの会社へ合併し、1947〜49年に全て分離した。</p>
 <p>図1は、1本の線を1つの会社の系譜、横軸を年、線どうしの近さを「同じ法人に属する期間」に割り当てた Storyline 可視化である。対象は、国土交通省「鉄軌道事業者一覧」（2026年4月1日現在）に載っている全216事業者と、その前身のうち現存しない会社であり、線の数は<span id="nline"></span>本である。国鉄・JR などの線区を引き継いだ会社は、引き継ぎ元の線から分かれる線として描いた。図の一番下の段には、同時期の日本の情勢を同じ横軸で示し、会社の合併・分割と時期が重なる情勢、または直前の情勢を、図の縦幅全体の背景帯で強調した。</p>
 
-<div class="pick">
-  <label for="rel">セッションの定義（線を近づける集まり）</label>
-  <select id="rel"></select>
-  <span id="reldesc"></span>
+<div class="bar">
+  <div class="row">
+    <span class="lbl">セッションの定義</span>
+    <div id="tabs" role="group" aria-label="セッションの定義"></div>
+    <span id="stat"></span>
+  </div>
+  <div class="row sub">
+    <span id="reldesc"></span>
+    <label id="hidewrap" hidden><input type="checkbox" id="hide"> セッションに入らない会社を隠す</label>
+    <label class="search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg><input id="find" list="names" placeholder="社名で探す" autocomplete="off"></label>
+    <datalist id="names"></datalist>
+  </div>
 </div>
+<div id="tip" hidden></div>
 <figure>
   <svg id="fig" xmlns="http://www.w3.org/2000/svg"></svg>
   <div class="legend" id="legend"></div>
@@ -71,10 +102,10 @@
 <p class="note-p">※ 線の色は、現存する会社ではロゴの色である。ロゴの画像は Wikimedia Commons から取得した。ロゴは各社の商標である。</p>
 
 <h2><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>セッションの定義の比較</h2>
-<p>表3は、セッションの定義ごとに、線がどの程度集まり、どの程度入れ替わるかを比べた表である。母数は図の全ての線（<span id="nline2"></span>本）である。交差の数は、その定義で図を描いたときに、2本の線の上下が入れ替わった回数である。</p>
+<p>表3は、セッションの定義ごとに、線がどの程度集まり、どの程度入れ替わるかを比べた表である。母数は図の全ての線（<span id="nline2"></span>本）である。交差の数は、その定義で図を描いたときに、2本の線の上下が入れ替わった回数である。「発見的な並び」は、同じセッションの線を隣に置き、加入が早い線を中心に置く規則による並びである。「探索後の並び」は、発見的な並びを初期値に、交差の数が減る入れ替えを繰り返した並びである。</p>
 <table>
   <caption>表3　セッションの定義ごとの指標</caption>
-  <thead><tr><th>セッションの定義</th><th class="num">セッションの数</th><th class="num">1度でもセッションに入る線の割合</th><th class="num">途中から加入した件数</th><th class="num">離脱した件数</th><th class="num">同時に属する線の最大の数</th><th class="num">セッションに入らない線の割合</th><th class="num">交差の数</th></tr></thead>
+  <thead><tr><th>セッションの定義</th><th class="num">セッションの数</th><th class="num">1度でもセッションに入る線の割合</th><th class="num">途中から加入した件数</th><th class="num">離脱した件数</th><th class="num">同時に属する線の最大の数</th><th class="num">セッションに入らない線の割合</th><th class="num">交差の数（発見的な並び）</th><th class="num">交差の数（探索後の並び）</th></tr></thead>
   <tbody id="metrics"></tbody>
 </table>
 
@@ -98,6 +129,7 @@
 <script src="data.js"></script>
 <script src="data-auto.js"></script>
 <script src="data-relations.js"></script>
+<script src="data-order.js"></script>
 <script src="app.js"></script>
 
 </html>
