@@ -431,7 +431,13 @@ function focusLine(l, pin) {
   if (pin) pinned = l;
   const ids = mates(l);
   svg.classList.add('hl');
-  for (const el of svg.querySelectorAll('.ln')) { el.classList.toggle('on', ids.has(el.dataset.id)); el.classList.toggle('self', el.dataset.id === l.id); }
+  // 2 社の組からできる関係（直通運転・上下分離）では、直接の相手を濃く、同じ束にいるだけの線を中間の濃さにする
+  const direct = cur.rel.direct ? new Set([l.id, ...(cur.rel.direct[l.id] || [])]) : null;
+  for (const el of svg.querySelectorAll('.ln')) {
+    const id = el.dataset.id;
+    el.classList.toggle('on', ids.has(id)); el.classList.toggle('self', id === l.id);
+    el.classList.toggle('far', !!direct && ids.has(id) && !direct.has(id));
+  }
 }
 function clearFocus() { pinned = null; svg.classList.remove('hl'); $('tip').hidden = true; }
 const ym = d => { const [y, m] = String(d).split('-'); return y + '年' + (m ? Number(m) + '月' : ''); };
