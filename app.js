@@ -321,11 +321,24 @@ const pathFrom = (l, g, x) => { const i0 = Math.max(0, Math.ceil(x - g.xi)); if 
   let d = `M${g.xi + i0} ${g.ys[i0].toFixed(1)}`, py = g.ys[i0];
   for (let i = i0 + 1; i < g.ys.length; i++) { if (i < g.ys.length - 1 && Math.abs(g.ys[i] - py) < 0.05 && Math.abs(g.ys[i + 1] - g.ys[i]) < 0.05) continue; d += `L${g.xi + i} ${g.ys[i].toFixed(1)}`; py = g.ys[i]; }
   return d + `L${l.x1.toFixed(1)} ${g.yb.toFixed(1)}`; };
+// 移動の区間のうち、y の変位が DEEMPH_PX を超える区間の x の範囲を返す（6.2 の閾値。論文に値の記載がないため置き値）
+const DEEMPH_PX = 52;
+let deemph = true;
+function bigMoves(l, g) {
+  const out = []; let i = 0;
+  while (i < g.ys.length - 1) {
+    if (Math.abs(g.ys[i + 1] - g.ys[i]) < 0.05) { i++; continue; }
+    let j = i; while (j < g.ys.length - 1 && Math.abs(g.ys[j + 1] - g.ys[j]) >= 0.05) j++;
+    if (Math.abs(g.ys[j] - g.ys[i]) > DEEMPH_PX) out.push([g.xi + i + 1, g.xi + j - 1]);
+    i = j + 1;
+  }
+  return out.filter(([a, b]) => b > a);
+}
 const leadOf = (l, ye, home) => `M${l.x1} ${ye}C${l.x1 + LEAD / 2} ${ye} ${LX - LEAD / 2} ${home} ${LX} ${home}`;
 
 function draw(L) {
   const { AXIS_Y, H, isBase } = L;
-  let out = '';
+  let out = '', defs = '';
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   // 元号の帯
   ERAS.forEach(([n, y], i) => {
@@ -358,7 +371,8 @@ function draw(L) {
 
   // セッションの背景帯と名前（切り替えのときは、線が動いたあとに現れる）
   let bands = '', names = '';
-  const placed = [];   // 名前を置いた範囲（改称の名前を、セッションの名前とほかの改称の名前に重ねない）
+  const placed = [];   // 名前を置いた範囲
+  noLabel.length = 0;   // 置き場所がなく名前を出せなかった改称（検査で数える）（改称の名前を、セッションの名前とほかの改称の名前に重ねない）
   for (const s of L.sessions) {
     if (!s.slots.length) continue;
     const P = (thick ? 9 : LW) / 2 + 5, tys = [...s.slots.map(m => m.ty), ...(s.legal ? [s.anchorY] : [])];
@@ -408,7 +422,13 @@ function draw(L) {
     // 分かれ方の区別：親の線がそのあとも続く場合は「線区の引き継ぎ」とし、分かれる曲線を点線にする。
     // 親の線がその日に終わる場合（国鉄の分割）は「分割」とし、実線のままにする。
     const par = l.from && byId[l.from], transfer = par && (!par.end || D(par.end) > D(l.start) + 1e-6);
-    out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis" d="${transfer ? pathFrom(l, g, l.x0 + CW) : d}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"/>`
+    // Tanahashi & Ma 2012 の 6.2（Deemphasizing Lines）：y の変位が閾値を超える移動の区間は、細い線で描く。
+    // 太い線は水平な区間のみに残し、移動する線どうしの重なりを減らす。
+    const big = deemph ? bigMoves(l, g) : [];
+    const mask = big.length ? ` mask="url(#mk-${esc(l.id)})"` : '';
+    if (big.length) defs += `<mask id="mk-${esc(l.id)}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fff"/>${big.map(([x0, x1]) => `<rect x="${x0}" y="0" width="${x1 - x0}" height="${H}" fill="#000"/>`).join('')}</mask>`;
+    out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis" d="${transfer ? pathFrom(l, g, l.x0 + CW) : d}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"${mask}/>`
+         + (big.length ? `<path class="thin" d="${d}" stroke="${l.c}"/>` : '')
          + (transfer ? `<path class="xfer" d="${pathTo(l, g, l.x0 + CW)}" stroke="${l.c}" style="stroke-width:${Math.max(2, widthOf(l) - 1)}"/>` : '')
          + `<path class="hit" d="${d}"/>`;
     if (!l.from) out += `<circle cx="${l.x0}" cy="${g.ya}" r="4.6" fill="#fff" stroke="${l.c}" stroke-width="2.6"/>`
@@ -416,17 +436,16 @@ function draw(L) {
     for (const [dt, nm] of l.ren || []) {   // 改称：線の上に短い縦線と、改称後の社名を出す（名前は、ほかの線と文字に重ならない位置に置く）
       const x = X(D(dt)); if (x <= l.x0 || x >= l.x1) continue;
       const i = Math.min(g.ys.length - 1, Math.max(0, Math.round(x - g.xi))), y = g.ys[i] ?? g.ya;
-      const w = textW(nm) * 0.8 + 4, cands = [[x + 3, y - 9], [x + 3, y + 18], [x + 3, y - 21], [x + 3, y + 30]];   // 矢印が改称の位置から右へ伸びるため、名前は右側にのみ置く
+      const w = textW(nm) * 0.8 + 4, cands = [...[0, 18, 36, 60].flatMap(dx => [[x + 2 + dx, y - 7], [x + 2 + dx, y + 16]]), [x - w - 2, y - 7], [x - w - 2, y + 16], [x + 2, y - 19], [x + 2, y + 28], [x - w - 2, y - 19], [x - w - 2, y + 28]];   // 名前は矢印の右上（または右下）に置き、空きがなければ右へずらし、それでもなければ矢印の左に置く
       const ok = ([tx, ty]) => !placed.some(b => tx < b[2] && b[0] < tx + w && ty - 10 < b[3] && b[1] < ty + 2)
         && !L.shown.some(o => { const og = L.geo.get(o.id); for (let xx = Math.ceil(tx); xx < tx + w; xx += 3) { const k = xx - og.xi; if (k >= 0 && k < og.ys.length && og.ys[k] > ty - 11 && og.ys[k] < ty + 3) return true; } return false; });
       const pos = cands.find(ok);
-      out += `<path class="renmk" d="M${x} ${y - 7}V${y + 7}" stroke="${INK}"/>`;
-      if (pos) {   // 名前の下（または上）に、改称の位置から右へ伸びる矢印を付け、この位置から右がこの名前であることを示す
-        placed.push([pos[0], pos[1] - 10, pos[0] + w, pos[1] + 2]);
-        const ay = pos[1] < y ? pos[1] + 3 : pos[1] - 12, ax1 = Math.max(x + 14, pos[0] + w - 4);
-        out += `<path class="renarrow" d="M${x} ${ay}H${ax1}m-5 -3l5 3l-5 3" stroke="${labelColor(l)}"/>`
-             + `<text class="lab ren" x="${pos[0]}" y="${pos[1]}" fill="${labelColor(l)}">${esc(nm)}</text>`;
-      }
+      // 改称の印：線の上に、改称の位置から右向きの短い矢印を載せる（この位置から右がこの名前）
+      // 改称の印：線そのものを、改称の位置から短い区間だけ矢印（→）の形にする
+      const sw = widthOf(l), hh = sw / 2 + 3.5, len = 12;
+      out += `<path class="renhead" d="M${x - 1} ${y - hh}L${x + len} ${y}L${x - 1} ${y + hh}Z" fill="${l.c}" stroke="#fff" stroke-width="1.2"/>`;
+      if (!pos) noLabel.push(nm);
+      if (pos) { placed.push([pos[0], pos[1] - 10, pos[0] + w, pos[1] + 2]); out += `<text class="lab ren" x="${pos[0]}" y="${pos[1]}" fill="${labelColor(l)}">${esc(nm)}</text>`; }
     }
     if (!l.end) out += `<path class="lead" d="${leadOf(l, g.yb, g.home)}" stroke="${l.c}"/>`
                      + (l.logo ? `<image href="logos/${esc(l.logo)}.svg" x="${LX + 6}" y="${g.home - 11}" width="72" height="22" preserveAspectRatio="xMinYMid meet"/>` : '')
@@ -434,11 +453,12 @@ function draw(L) {
     else if (l.last && !l.ren) out += `<text class="lab last" x="${l.labelAt ? X(l.labelAt) : l.x1 - 12}" y="${g.yb - 9}" text-anchor="end" fill="${INK}">${esc(l.last)}</text>`;
     out += '</g>';
   }
-  svg.innerHTML = out + `<g class="fade">${names}</g>`;
+  svg.innerHTML = `<defs>${defs}</defs>` + out + `<g class="fade">${names}</g>`;
 }
 
 // 切り替え：線を旧配置から新配置へ連続的に動かす。背景帯・名前・見出しは、線が動いたあとに現れる。
 let cur = null, raf = 0, crossT = 0, mode = 'story';
+const noLabel = [];
 function show(relKey, opt = {}) {
   if (mode === 'map') return showMap(relKey);
   const L = layout(relKey, { hideOut: $('hide').checked && relKey !== 'base', ...opt }), old = cur;
@@ -519,6 +539,7 @@ let relNow = RELS[location.hash.slice(1)] ? location.hash.slice(1) : 'base';
 $('tabs').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.rel === relNow) return; relNow = b.dataset.rel; history.replaceState(null, '', '#' + relNow); show(relNow); };
 $('hide').onchange = () => show(relNow);
 $('thick').onchange = () => { thick = $('thick').checked; if (mode === 'story') show(relNow); };
+$('deemph').onchange = () => { deemph = $('deemph').checked; if (mode === 'story') show(relNow); };
 addEventListener('keydown', e => {   // 左右の矢印キーで定義を切り替える（入力欄の操作中は除く）
   if (e.target.closest && e.target.closest('input, select, textarea') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
   const ks = Object.keys(RELS), i = (ks.indexOf(relNow) + (e.key === 'ArrowRight' ? 1 : ks.length - 1)) % ks.length;
@@ -823,7 +844,7 @@ function check() {
     if (inBox(l.x0, g.ya) || inBox(l.x1, g.yb) || g.ys.some((y, i) => inBox(g.xi + i, y))) textOnLine.push(t + ' / ' + l.id);
   }
   const outside = boxes.filter(({ b }) => b.x < -2 || b.x + b.width > W || b.y < 0 || b.y + b.height > L.H).map(x => x.t);
-  return { rel: L.relKey, lines: L.shown.length, crossings: L.crossings, textOverlaps: textOverlaps.length, textOnLine: textOnLine.length, outside,
+  return { rel: L.relKey, renameNoLabel: noLabel.slice(), lines: L.shown.length, crossings: L.crossings, textOverlaps: textOverlaps.length, textOnLine: textOnLine.length, outside,
            sample: [...textOverlaps.slice(0, 3), ...textOnLine.slice(0, 3)],
            unsourced: EVENTS.filter(e => !e.refs.length && !e.unv).length, unverified: EVENTS.filter(e => e.unv).length };
 }
