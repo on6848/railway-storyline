@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>企業グループ・会社・路線のツリー</title>
+<style>
+  body { margin: 0 auto; padding: 32px 20px 80px; max-width: 1100px; background: #fff; color: #1F2933;
+         font-family: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif; line-height: 1.7; word-break: keep-all; }
+  h1 { font-size: 26px; font-weight: 800; margin: 0 0 8px; display: flex; align-items: center; gap: 12px; }
+  h1 svg { width: 34px; height: 34px; stroke: #1F2933; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  h2 { font-size: 17px; margin: 56px 0 10px; }
+  p { margin: 0 0 10px; max-width: 60em; }
+  .lead { font-size: 16px; font-weight: 700; }
+  .note { font-size: 13px; color: #5B6670; }
+  a { color: #1F4E79; }
+  .tools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 20px 0 6px; font-size: 13px; }
+  .tools button { font: inherit; padding: 4px 12px; border: 1px solid #8A939C; border-radius: 8px; background: #fff; cursor: pointer; }
+  .tools button:hover { background: #F0F2F4; }
+  .key { display: inline-flex; align-items: center; gap: 5px; }
+  .key svg, .ic { width: 16px; height: 16px; fill: none; stroke: #1F2933; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .head, .row { display: grid; grid-template-columns: minmax(180px, 1fr) 64px 64px minmax(90px, 260px) 76px; gap: 0 10px; align-items: center; }
+  .head { font-size: 12px; color: #5B6670; border-bottom: 1px solid #8A939C; padding: 0 0 2px; position: sticky; top: 0; background: #fff; z-index: 2; }
+  .head span:nth-child(n+2) { text-align: right; }
+  .head span:nth-child(4) { text-align: left; }
+  details > summary { list-style: none; cursor: pointer; }
+  details > summary::-webkit-details-marker { display: none; }
+  .row { font-size: 14px; padding: 1px 0; }
+  .row:hover { background: #F6F7F8; }
+  .nm { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .nm b { font-weight: 700; }
+  .tw { width: 12px; height: 12px; flex: none; stroke: #5B6670; fill: none; stroke-width: 2; transition: transform .15s; }
+  details[open] > summary .tw { transform: rotate(90deg); }
+  .num { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+  .bar { height: 8px; border-radius: 4px; background: #1F4E79; min-width: 1px; }
+  .holding > summary .bar, .category > summary .bar { background: #37424D; }
+  .route .bar { background: #8A939C; }
+  .route .nm { color: #37424D; }
+  .tag { font-size: 11px; color: #5B6670; border: 1px solid #C5CBD1; border-radius: 5px; padding: 0 5px; white-space: nowrap; }
+  .kidsbox { margin-left: 18px; }
+  @media (max-width: 640px) { .head, .row { grid-template-columns: minmax(0, 1fr) 30px 34px 48px 52px; gap: 0 6px; } .row { font-size: 13px; } .kidsbox { margin-left: 10px; } .nm { overflow-wrap: anywhere; word-break: break-all; } .tag { display: none; } .head span:nth-child(4) { visibility: hidden; } }
+</style>
+
+<h1><svg viewBox="0 0 40 40"><rect x="14" y="4" width="12" height="8" rx="2"/><rect x="3" y="28" width="10" height="8" rx="2"/><rect x="15" y="28" width="10" height="8" rx="2"/><rect x="27" y="28" width="10" height="8" rx="2"/><path d="M20 12v8M8 28v-8h24v8M20 20v8"/></svg>企業グループ・会社・路線のツリー</h1>
+<p class="lead" id="lead"></p>
+<p>このツリーは、鉄道の粒度の階層「企業グループ＞会社＞路線」を1本にまとめた図である。棒の長さは路線の長さ（km）であり、全ての行で同じ軸を使用する。行を押すと、下位の階層が開く。<a href="./">Storyline 可視化へ戻る</a></p>
+
+<div class="tools">
+  <button type="button" id="open1">会社まで開く</button>
+  <button type="button" id="openall">路線まで開く</button>
+  <button type="button" id="closeall">全て閉じる</button>
+  <span class="key"><svg viewBox="0 0 24 24"><path d="M4 21V7l8-4 8 4v14M9 21v-6h6v6M9 10h.01M15 10h.01"/></svg>企業グループ・持株会社</span>
+  <span class="key"><svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="14" rx="3"/><path d="M6 11h12M9 21l2-4M15 21l-2-4"/></svg>会社</span>
+  <span class="key"><svg viewBox="0 0 24 24"><path d="M3 12h18"/><circle cx="6" cy="12" r="2" fill="#fff"/><circle cx="18" cy="12" r="2" fill="#fff"/></svg>路線</span>
+</div>
+<div class="head"><span>名前</span><span>会社の数</span><span>路線の数</span><span>路線の長さ</span><span>km</span></div>
+<div id="tree"></div>
+
+<h2>企業グループに属さない会社（区分ごと）</h2>
+<div class="head"><span>名前</span><span>会社の数</span><span>路線の数</span><span>路線の長さ</span><span>km</span></div>
+<div id="lone"></div>
+
+<h2>出典と注意点</h2>
+<p class="note" id="src"></p>
+<p class="note">※ 路線と長さは「国土数値情報（鉄道データ）」（国土交通省）をもとに作成した。長さは、路線の形の座標から計算した値であり、各社が公表する営業キロとは一致しない場合がある。</p>
+<p class="note">※ 国土数値情報は、1つの区間に運営会社を1社のみ記録する。そのため、線路などの施設のみを持つ事業者と貨物鉄道の会社は、路線の数が0になる。</p>
+<p class="note">※ 親会社・子会社の関係は、各社の有価証券報告書などで確認した現在の関係である。持分法適用の関連会社は含めていない。</p>
+
+<script src="data-tree.js"></script>
+<script>
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const IC = {
+  holding: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 21V7l8-4 8 4v14M9 21v-6h6v6M9 10h.01M15 10h.01"/></svg>',
+  company: '<svg class="ic" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="14" rx="3"/><path d="M6 11h12M9 21l2-4M15 21l-2-4"/></svg>',
+  route: '<svg class="ic" viewBox="0 0 24 24"><path d="M3 12h18"/><circle cx="6" cy="12" r="2" fill="#fff"/><circle cx="18" cy="12" r="2" fill="#fff"/></svg>',
+};
+IC.category = IC.holding;
+const TW = '<svg class="tw" viewBox="0 0 12 12"><path d="M4 2l4 4-4 4"/></svg>';
+const MAX = Math.max(...TREE.groups.map(g => g.km), ...TREE.lone.flatMap(c => c.kids.map(k => k.km)));
+const km = v => v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1);
+const row = (ic, name, nco, nroute, v, tw, tag = '') =>
+  `<div class="row"><span class="nm">${tw ? TW : '<span style="width:12px;flex:none"></span>'}${ic}${name}${tag}</span>`
+  + `<span class="num">${nco}</span><span class="num">${nroute}</span><span><div class="bar" style="width:${(v / MAX * 100).toFixed(2)}%"></div></span><span class="num">${v ? km(v) : '—'}</span></div>`;
+function html(n) {
+  const has = n.kids.length || n.routes.length;
+  const tag = n.type === 'company' && n.kids.length ? `<span class="tag">子会社 ${n.kids.length}</span>` : '';
+  const head = row(IC[n.type], `<b>${esc(n.name)}</b>`, n.type === 'company' && !n.kids.length ? '' : n.nco, n.nroute || '', n.km, has, tag);
+  if (!has) return `<div class="${n.type}">${head}</div>`;
+  return `<details class="${n.type}"><summary>${head}</summary><div class="kidsbox">`
+    + n.kids.map(html).join('')
+    + n.routes.map(r => `<div class="route">${row(IC.route, esc(r.name), '', '', r.km, false)}</div>`).join('')
+    + `</div></details>`;
+}
+document.getElementById('tree').innerHTML = TREE.groups.map(html).join('');
+document.getElementById('lone').innerHTML = TREE.lone.map(html).join('');
+const s = TREE.stats;
+document.getElementById('lead').textContent = `企業グループは${s.groups}、会社は${s.companies}社（うち${s.in_groups}社が企業グループに属する）、路線は${s.routes}本である。`;
+document.getElementById('src').innerHTML = `出典：国土交通省国土数値情報ダウンロードサイト（${esc(TREE.source.year)}）<a href="${esc(TREE.source.url)}">${esc(TREE.source.url)}</a>`;
+// 開閉：会社まで開く＝企業グループと区分のみ開く、路線まで開く＝全て開く
+const all = () => [...document.querySelectorAll('#tree details, #lone details')];
+document.getElementById('open1').onclick = () => all().forEach(d => d.open = d.classList.contains('holding') || d.classList.contains('category') || !!d.querySelector(':scope > .kidsbox > details, :scope > .kidsbox > .company'));
+document.getElementById('openall').onclick = () => all().forEach(d => d.open = true);
+document.getElementById('closeall').onclick = () => all().forEach(d => d.open = false);
+</script>
+</html>
