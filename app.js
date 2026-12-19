@@ -108,7 +108,20 @@ function layout(relKey, opt = {}) {
       return [...up, ...down];
     };
     const heur = arrange(atoms.filter(a => a.h), 0).flatMap(a => a.hs).map(h => h.id);
-    const saved = opt.order || (opt.noSaved ? null : ORDER[relKey]);
+    // 親子のツリーがある定義（資本）では、親の直後に子を並べる順（深さ優先）を使う。入れ子の帯を連続した行で描くため。
+    let treeOrder = null;
+    if (rel.order && !opt.noSaved) {
+      treeOrder = [...new Set(rel.order)].filter(id => finalOf.has(id));
+      // 集まりの並びは「法人別」の並びに合わせる（合併で一緒になる会社の集まりどうしが隣になる）
+      const blocks = new Map();
+      for (const id of treeOrder) (blocks.get(finalOf.get(id)) || blocks.set(finalOf.get(id), []).get(finalOf.get(id))).push(id);
+      treeOrder = [...blocks.values()].sort((a, b) => Math.min(...a.map(id => baseIdx.get(id))) - Math.min(...b.map(id => baseIdx.get(id)))).flat();
+      for (const id of heur) if (!treeOrder.includes(id)) {   // 合併で一緒になる線などは、同じ組の線の直後に入れる
+        const mate = (atomOf.get(id) || []).map(h => treeOrder.indexOf(h.id)).filter(i => i >= 0);
+        if (mate.length) treeOrder.splice(Math.max(...mate) + 1, 0, id); else treeOrder.push(id);
+      }
+    }
+    const saved = opt.order || treeOrder || (opt.noSaved ? null : ORDER[relKey]);
     const sameSet = o => o && o.length === heur.length && new Set(o).size === o.length && o.every(id => finalOf.has(id));
     order = sameSet(saved) ? saved : heur;
     // 行：セッションに入る線を並べ、セッションに入らない子の線は、同じセッションのまとまりの外側の端に置く。
@@ -293,6 +306,12 @@ function draw(L) {
     for (const m of s.slots) {
       const y0 = (s.legal ? Math.min(s.anchorY, m.ty) : m.ty) - P, y1 = (s.legal ? Math.max(s.anchorY, m.ty) : m.ty) + P;
       bands += `<rect x="${m.xa}" y="${y0}" width="${Math.max(0, Math.min(m.x1, XE) - m.xa)}" height="${y1 - y0}" rx="${s.legal ? 8 : 5}" fill="${BAND}"/>`;
+    }
+    if (!s.legal && L.rel.tree) for (const m of s.slots) {   // 入れ子の帯：直接の親と子を、内側の濃い帯で囲む
+      const par = s.slots.find(q => q.id === L.rel.tree[m.id]);
+      if (!par) continue;
+      const x0 = Math.max(m.xa, par.xa), x1 = Math.min(m.x1, par.x1, XE), y0 = Math.min(m.ty, par.ty) - P + 2, y1 = Math.max(m.ty, par.ty) + P - 2;
+      if (x1 > x0) bands += `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="4" fill="#C3CAD2"/>`;
     }
     const xa0 = Math.min(...s.slots.map(m => m.xa)), x1m = Math.max(...s.slots.map(m => Math.min(m.x1, XE)));
     const top = Math.min(...tys) - P, bot = Math.max(...tys) + P;
