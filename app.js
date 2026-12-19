@@ -27,6 +27,33 @@ function X(t) {
 }
 const XE = X(2027);
 const D = s => { const [y, m = 1, d = 1] = String(s).split('-').map(Number); return y + (m - 1) / 12 + (d - 1) / 365; };
+// 線の色：現存する会社は、公式のロゴ・サイトから調べた色（data-colors.js）。調べられなかった会社は、Wikimedia Commons のロゴから取った
+// 手元の色（data.js）があればそれを使い、なければ「色が未確認」の紫にする。現存しない会社は灰色のまま。
+for (const l of LINES) { l.colorSrc = 'none'; if (!l.end && COLORS[l.id]) { l.c = COLORS[l.id].hex; l.colorSrc = 'official'; } else if (!l.end && l.c !== PLAIN) l.colorSrc = 'commons'; }
+// 色相環：色相を 30 度ずつ 12 の区間に分ける。彩度が低い色（灰色に近い色）は区間に入れない。
+const HUES = ['赤', '橙', '黄', '黄緑', '緑', '青緑', '水色', '空色', '青', '青紫', '紫', '赤紫'];
+function hsl(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  if (!d) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1)), h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, s, l];
+}
+{
+  const bins = new Map();
+  for (const l of LINES) {
+    if (l.end || l.colorSrc === 'none') continue;
+    const [h, s] = hsl(l.c); if (s < 0.25) continue;
+    const k = Math.floor(((h + 15) % 360) / 30);
+    (bins.get(k) || bins.set(k, []).get(k)).push([h, l]);
+  }
+  const sessions = [], order = [];
+  for (const k of [...bins.keys()].sort((a, b) => a - b)) {
+    const ms = bins.get(k).sort((a, b) => a[0] - b[0]);
+    for (const [, l] of ms) order.push(l.id);
+    if (ms.length >= 2) sessions.push({ name: `${HUES[k]}（${(k * 30 + 345) % 360}〜${(k * 30 + 15) % 360}度、${ms.length}社）`, members: ms.map(([, l]) => ({ id: l.id, from: l.start, to: null })) });
+  }
+  RELATIONS.E = { name: 'E. 色相', desc: '会社の色の色相（色相環を 30 度ずつ 12 区間に分けたもの）が同じ会社。灰色に近い色と、色が未確認の会社は入らない', sessions, order, keepOrder: true };
+}
 const byId = Object.fromEntries(LINES.map(l => [l.id, l]));
 for (const l of LINES) { l.x0 = X(D(l.start)); l.x1 = X(D(l.end || NOW)); l.kids = []; }
 for (const l of LINES) if (l.into || l.from) byId[l.into || l.from].kids.push(l);
@@ -125,7 +152,7 @@ function layout(relKey, opt = {}) {
       // 集まりの並びは「法人別」の並びに合わせる（合併で一緒になる会社の集まりどうしが隣になる）
       const blocks = new Map();
       for (const id of treeOrder) (blocks.get(finalOf.get(id)) || blocks.set(finalOf.get(id), []).get(finalOf.get(id))).push(id);
-      treeOrder = [...blocks.values()].sort((a, b) => Math.min(...a.map(id => baseIdx.get(id))) - Math.min(...b.map(id => baseIdx.get(id)))).flat();
+      if (!rel.keepOrder) treeOrder = [...blocks.values()].sort((a, b) => Math.min(...a.map(id => baseIdx.get(id))) - Math.min(...b.map(id => baseIdx.get(id)))).flat();
       for (const id of heur) if (!treeOrder.includes(id)) {   // 合併で一緒になる線などは、同じ組の線の直後に入れる
         const mate = (atomOf.get(id) || []).map(h => treeOrder.indexOf(h.id)).filter(i => i >= 0);
         if (mate.length) treeOrder.splice(Math.max(...mate) + 1, 0, id); else treeOrder.push(id);
@@ -517,6 +544,7 @@ function tipFor(l) {
   const ss = cur.sessions.filter(s => s.slots.some(m => m.id === l.id));
   return `<b>${esc(l.last || l.first)}</b>`
     + `<div>${l.first && l.first !== l.last ? esc(l.first) + '　' : ''}${ym(l.start)}〜${l.end ? ym(l.end) : '現在'}</div>`
+    + `<div class="s">色：${l.colorSrc === 'official' ? '公式のロゴ・サイトから調べた色' : l.colorSrc === 'commons' ? 'Wikimedia Commons のロゴの色（公式の出典は未確認）' : l.end ? '現存しない会社' : '未確認'}</div>`
     + (l.ren || []).map(([dt, nm]) => `<div class="s">${ym(dt)}　${esc(nm)}に改称</div>`).join('')
     + ss.map(s => { const m = s.slots.find(m => m.id === l.id); return `<div class="s">${esc(s.name)}：${ym(m.from)}〜${m.to ? ym(m.to) : '現在'}</div>`; }).join('')
     + ((cur.rel.detail || {})[l.id] || []).map(t => `<div class="d">${esc(t)}</div>`).join('')
@@ -691,7 +719,7 @@ $('legend').innerHTML = [
   [sw('<path d="M2 15H44"/><path d="M14 15C24 15 24 5 34 5" stroke-dasharray="3 3"/><path d="M34 5H44"/>'), '線区の引き継ぎ（元の会社は存続）'],
   [sw(TIERS.map((t, i) => `<path d="M${2 + i * 11} 11h8" stroke-width="${t[1]}" stroke-linecap="butt"/>`).join('')), '線の太さ＝営業キロ（' + TIERS.map(t => t[2]).join('／') + '）'],
   [sw(`<path d="M2 11H44" stroke="${OLD}"/>`), '現存しない会社'],
-  [sw(`<path d="M2 11H44" stroke="${PLAIN}"/>`), 'ロゴから色を取得していない会社'],
+  [sw(`<path d="M2 11H44" stroke="${PLAIN}"/>`), '色が未確認の会社'],
   [sw('<rect x="6" y="6" width="34" height="10" rx="5" fill="#AEB6BE" stroke="none"/>'), '情勢（期間）'],
   [sw(`<path d="M23 5l6 6l-6 6l-6 -6z" fill="${INK}" stroke="none"/>`), '情勢（出来事）'],
   [sw(`<rect x="6" y="0" width="34" height="22" fill="${HI}" stroke="none"/><rect x="6" y="6" width="34" height="10" rx="5" fill="${HI_INK}" stroke="none"/>`), '合併・分割と時期が重なる、または直前の情勢'],
