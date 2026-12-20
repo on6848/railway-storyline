@@ -78,7 +78,7 @@ function labelColor(l) {
 // 線の太さ：営業キロを 10 倍ごとの 4 段階に分ける（10km 未満、10〜100km、100〜1,000km、1,000km 以上）。
 // 営業キロの値がない線（現存しない会社、施設のみを持つ事業者の一部）は、最も細い段階にする。
 const TIERS = [[0, 3, '10km 未満'], [10, 4.5, '10〜100km'], [100, 6.5, '100〜1,000km'], [1000, 9, '1,000km 以上']];
-let thick = true;
+let thick = true, branchOn = true;   // branchOn：枝分かれを描く
 const widthOf = l => { if (!thick) return LW; const k = SIZE.km[l.id]; return k == null ? TIERS[0][1] : TIERS.filter(t => k >= t[0]).pop()[1]; };
 const gap = () => thick ? 10 : 6;   // 束の中の線の間隔。太い線どうしが重ならない値にする
 const $ = id => document.getElementById(id);
@@ -167,9 +167,10 @@ function layout(relKey, opt = {}) {
         if (mate.length) treeOrder.splice(Math.max(...mate) + 1, 0, id); else treeOrder.push(id);
       }
     }
-    const saved = opt.order || treeOrder || (opt.noSaved ? null : ((typeof COUPLED !== 'undefined' && COUPLED[orderMethod] || {})[relKey] || ORDER[relKey]));
     const sameSet = o => o && o.length === heur.length && new Set(o).size === o.length && o.every(id => finalOf.has(id));
-    order = sameSet(saved) ? saved : heur;
+    // 保存した並びは、今のセッションの線と一致するものだけを使う（データを作り直した定義では、結合の並びが古いことがあるため、次の候補へ進む）
+    const cands = opt.order ? [opt.order] : [treeOrder, ...(opt.noSaved ? [] : [(typeof COUPLED !== 'undefined' && COUPLED[orderMethod] || {})[relKey], ORDER[relKey]])];
+    order = cands.find(sameSet) || heur;
     // 行：セッションに入る線を並べ、セッションに入らない子の線は、同じセッションのまとまりの外側の端に置く。
     // 親が束に入ったあとは間の行が空くため、子の分岐の曲線が横切る線が減る。
     const rows = []; let pend = [], last = null;
@@ -226,7 +227,7 @@ function layout(relKey, opt = {}) {
       const off = s.legal ? m.off : ms.indexOf(l.id) - ai;
       const xa = X(D(m.from)), xb = m.to ? X(D(m.to)) : Infinity;
       if (xb <= l.x0 || xa >= l.x1) continue;
-      const slot = { id: l.id, ty: s.anchorY + off * gap(), xa: Math.max(xa, l.x0), xb, x1: Math.min(xb, l.x1), born: xa <= l.x0, from: m.from, to: m.to };
+      const slot = { id: l.id, ty: s.anchorY + off * gap(), xa: Math.max(xa, l.x0), xb, x1: Math.min(xb, l.x1), born: xa <= l.x0, from: m.from, to: m.to, sn: s.name, legal: !!s.legal };
       mem.get(l.id).push(slot); s.slots.push(slot);
     }
   }
@@ -265,6 +266,30 @@ function layout(relKey, opt = {}) {
     if (n && xi + n - 1 >= l.x1) ys.length = n - 1;
     geo.set(l.id, { xi, ys, ya: yAt(l, l.x0), yb: yAt(l, l.x1), home: Y.get(l.id), row: Y.get(l.id), curved: !!(l.into || l.from || mem.get(l.id).length) });
   }
+  // 枝分かれ（Di Giacomo et al. 2020 の Storyline with Ubiquitous Actors）：1社が同じ時刻に複数のセッションに属するとき、
+  // 線の本体は 1 つのセッション（重みが最も大きい所属）に入り、ほかの所属には本体から分かれた枝を入れる。
+  // 枝の y は「本体 + (所属の位置 − 本体) × 所属の重み」とし、本体から滑らかに分かれ、所属が終わると本体へ戻る。
+  const branches = [];
+  if (!isBase && branchOn) for (const l of shown) {
+    const g = geo.get(l.id), ms = mem.get(l.id);
+    if (ms.length < 2) continue;
+    for (const m of ms) {
+      if (m.legal) continue;   // 法人のセッション（合併していた期間）には枝を出さない。同じ会社が同時に 2 つの法人に属することはないため
+      const kOf = x => x <= m.xa ? (m.born ? smooth((x - l.x0) / CW) : smooth((x - (m.xa - CW)) / CW)) : x <= m.xb ? 1 : 1 - smooth((x - m.xb) / CW);
+      let seg = null;
+      // 枝として残すのは、所属の重みが 1 の時刻（セッションに入りきった時刻）に本体と離れている区間のみ。
+      // 出入りの途中だけ本体とずれる短い区間は、枝ではなく曲線の形の差なので描かない。
+      const flush = () => { if (seg && seg.full && seg.ys.length > 2) branches.push(seg); seg = null; };
+      for (let i = 0; i < g.ys.length; i++) {
+        const x = g.xi + i, t = g.ys[i], k = kOf(x), dy = (m.ty - t) * k;
+        if (Math.abs(dy) > 0.5) {
+          if (!seg) seg = { id: l.id, sn: m.sn, legal: m.legal, xi: Math.max(g.xi, x - 1), ys: i > 0 ? [g.ys[i - 1]] : [], curved: true };
+          seg.ys.push(t + dy); if (k > 0.999 && x > m.xa && x < m.xb && ms.some(o => o !== m && o.xa < x && x < o.xb)) seg.full = true;   // 別の所属と本当に同時の時刻
+        } else if (seg) { seg.ys.push(t); flush(); }
+      }
+      flush();
+    }
+  }
   // 右端の社名：線の終わりの真横（yb）に置く。隣の社名と重なる場合のみ、重なる社名の組をまとめて上下に広げ、
   // 組の位置は、各社名の理想の位置からのずれの平均が 0 になる所にする（順は yb の順のまま。引き出し線は交差しない）。
   {
@@ -286,14 +311,15 @@ function layout(relKey, opt = {}) {
     for (const g of grs) g.its.forEach((it, i) => { geo.get(it.l.id).home = g.y + g.offs[i]; });
   }
   const AXIS_Y = y + 4;
-  return { relKey, rel, isBase, opt, groups, groupTop, sessions, inRel, shown, geo, order, finalOf: finalOut, situ, SITU_TOP, AXIS_Y, H: AXIS_Y + 44 };
+  return { relKey, rel, isBase, opt, groups, groupTop, sessions, inRel, shown, geo, branches, order, finalOf: finalOut, situ, SITU_TOP, AXIS_Y, H: AXIS_Y + 44 };
 }
 
 // 交差の数：整数の x ごとの y を比べ、2 本の線の上下が入れ替わった回数を数える
 // 交差の数：2本の線の上下の符号が入れ替わる回数。符号が変わりうるのは、どちらかの線の y が変わる列だけなので、
 // 重なる範囲の最初の列と、2本の「y が変わる列」の和集合だけで符号を調べる（全ての列を調べた結果と同じ数になる）。
 function countCrossings(L) {
-  const g = L.shown.map(l => L.geo.get(l.id));
+  // 枝は別の線として数える。ただし同じ会社の本体と枝、枝どうしの交差は数えない
+  const g = [...L.shown.map(l => Object.assign(L.geo.get(l.id), { own: l.id })), ...(L.branches || []).map(b => Object.assign(b, { own: b.id }))];
   for (const G of g) if (!G.mv) {
     const mv = []; let lo = Infinity, hi = -Infinity;
     for (let i = 0; i < G.ys.length; i++) { const y = G.ys[i]; if (y < lo) lo = y; if (y > hi) hi = y; if (i && y !== G.ys[i - 1]) mv.push(G.xi + i); }
@@ -302,7 +328,7 @@ function countCrossings(L) {
   let n = 0;
   for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
     const A = g[i], B = g[j];
-    if (!A.curved && !B.curved) continue;   // 曲がらない線どうしは交差しない
+    if (A.own === B.own || (!A.curved && !B.curved)) continue;   // 曲がらない線どうしは交差しない
     const xs = Math.max(A.xi, B.xi), xe = Math.min(A.xi + A.ys.length, B.xi + B.ys.length);
     // 重なる期間がない線どうしと、y の範囲が重ならない線どうし（一方が常に上）は交差しない
     if (xs >= xe || (!A.mv.length && !B.mv.length) || A.hi < B.lo - 0.05 || B.hi < A.lo - 0.05) continue;
@@ -536,7 +562,9 @@ function draw(L) {
     const par = l.from && byId[l.from], transfer = par && (!par.end || D(par.end) > D(l.start) + 1e-6);
     out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis" d="${transfer ? pathFrom(l, g, l.x0 + CW) : d}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"/>`
          + (transfer ? `<path class="xfer" d="${pathTo(l, g, l.x0 + CW)}" stroke="${l.c}" style="stroke-width:${Math.max(2, widthOf(l) - 1)}"/>` : '')
-         + `<path class="hit" d="${d}"/>`;
+         + `<path class="hit" d="${d}"/>`
+         + L.branches.filter(b => b.id === l.id).map(b => { const bd = 'M' + b.ys.map((y, i) => `${b.xi + i} ${y.toFixed(1)}`).join('L');
+             return `<path class="br fade" d="${bd}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"/><path class="hit" d="${bd}"/>`; }).join('');
     // 出来事の点：分岐（線区の引き継ぎ・分割）で始まる線の始点と、合併・廃止で終わる線の終点。押すと出来事の文と出典を出す
     if (l.from) evs += `<circle class="ev" data-id="${esc(l.id)}" data-k="s" cx="${l.x0}" cy="${g.ya}" r="3.6" stroke="${l.c}"/>`;
     if (l.end) evs += `<circle class="ev" data-id="${esc(l.id)}" data-k="e" cx="${l.x1}" cy="${g.yb}" r="3.6" stroke="${l.c}"/>`;
@@ -653,6 +681,7 @@ let relNow = RELS[location.hash.slice(1)] ? location.hash.slice(1) : 'base';
 $('tabs').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.rel === relNow) return; relNow = b.dataset.rel; history.replaceState(null, '', '#' + relNow); show(relNow); };
 $('hide').onchange = () => show(relNow);
 $('thick').onchange = () => { thick = $('thick').checked; if (mode === 'story') show(relNow); };
+$('branch').onchange = () => { branchOn = $('branch').checked; if (mode === 'story') show(relNow, { still: true }); };
 addEventListener('keydown', e => {   // 左右の矢印キーで定義を切り替える（入力欄の操作中は除く）
   if (e.target.closest && e.target.closest('input, select, textarea') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
   const ks = Object.keys(RELS), i = (ks.indexOf(relNow) + (e.key === 'ArrowRight' ? 1 : ks.length - 1)) % ks.length;
