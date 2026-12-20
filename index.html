@@ -135,7 +135,7 @@
     <span id="reldesc"></span>
     <label><input type="checkbox" id="thick" checked> 線の太さを営業キロにする</label>
     <label title="1社が同じ時刻に複数のセッションに属するとき、線を枝に分けて各セッションに入れる（Di Giacomo et al. 2020）"><input type="checkbox" id="branch" checked> 枝分かれ</label>
-    <label title="法人別の構造（合併していた期間の束、親子の線を隣に置く並び、吸収・分割で親の線へ寄る曲線、法人別の並び）を使わず、選んだ定義の関係だけで図を作る"><input type="checkbox" id="indep"> 法人別を使わずに作る</label>
+    <label title="法人別の構造（合併していた期間の束、親子の線を隣に置く並び、吸収・分割で親の線へ寄る曲線、法人別の並び）を使わず、選んだ定義の関係だけで図を作る"><input type="checkbox" id="indep" checked> 法人別を使わずに作る</label>
     <label title="図を切り替えたときに同じ会社を追いやすくするため、図どうしの行の順を近づける方式">並びの方式
       <select id="omethod">
         <option value="none">図ごとに交差を最小化</option>
@@ -196,6 +196,7 @@
 <script src="data-order.js" defer></script>
 <script src="data-order-coupled.js" defer></script>
 <script src="data-order-indep.js" defer></script>
+<script src="data-order-coupled-indep.js" defer></script>
 <script src="data-size.js" defer></script>
 <script src="data-colors.js" defer></script>
 <script src="app.js" defer></script>

@@ -78,7 +78,7 @@ function labelColor(l) {
 // 線の太さ：営業キロを 10 倍ごとの 4 段階に分ける（10km 未満、10〜100km、100〜1,000km、1,000km 以上）。
 // 営業キロの値がない線（現存しない会社、施設のみを持つ事業者の一部）は、最も細い段階にする。
 const TIERS = [[0, 3, '10km 未満'], [10, 4.5, '10〜100km'], [100, 6.5, '100〜1,000km'], [1000, 9, '1,000km 以上']];
-let thick = true, branchOn = true, indepOn = false;   // indepOn：法人別の構造を使わず、各定義の関係だけで図を作る   // branchOn：枝分かれを描く
+let thick = true, branchOn = true, indepOn = true;   // indepOn：法人別の構造を使わず、各定義の関係だけで図を作る   // branchOn：枝分かれを描く
 const widthOf = l => { if (!thick) return LW; const k = SIZE.km[l.id]; return k == null ? TIERS[0][1] : TIERS.filter(t => k >= t[0]).pop()[1]; };
 const gap = () => thick ? 10 : 6;   // 束の中の線の間隔。太い線どうしが重ならない値にする
 const $ = id => document.getElementById(id);
@@ -174,7 +174,7 @@ function layout(relKey, opt = {}) {
     }
     const sameSet = o => o && o.length === heur.length && new Set(o).size === o.length && o.every(id => finalOf.has(id));
     // 保存した並びは、今のセッションの線と一致するものだけを使う（データを作り直した定義では、結合の並びが古いことがあるため、次の候補へ進む）
-    const cands = opt.order ? [opt.order] : [treeOrder, ...(opt.noSaved ? [] : [...(indep ? [(typeof ORDER_INDEP !== 'undefined' ? ORDER_INDEP : {})[relKey]] : [(typeof COUPLED !== 'undefined' && COUPLED[orderMethod] || {})[relKey], ORDER[relKey]])])];
+    const cands = opt.order ? [opt.order] : [treeOrder, ...(opt.noSaved ? [] : [...(indep ? [(typeof COUPLED_INDEP !== 'undefined' && COUPLED_INDEP[orderMethod] || {})[relKey], (typeof ORDER_INDEP !== 'undefined' ? ORDER_INDEP : {})[relKey]] : [(typeof COUPLED !== 'undefined' && COUPLED[orderMethod] || {})[relKey], ORDER[relKey]])])];
     order = cands.find(sameSet) || heur;
     // 行：セッションに入る線を並べ、セッションに入らない子の線は、同じセッションのまとまりの外側の端に置く。
     // 親が束に入ったあとは間の行が空くため、子の分岐の曲線が横切る線が減る。
