@@ -78,7 +78,7 @@ function labelColor(l) {
 // 線の太さ：営業キロを 10 倍ごとの 4 段階に分ける（10km 未満、10〜100km、100〜1,000km、1,000km 以上）。
 // 営業キロの値がない線（現存しない会社、施設のみを持つ事業者の一部）は、最も細い段階にする。
 const TIERS = [[0, 3, '10km 未満'], [10, 4.5, '10〜100km'], [100, 6.5, '100〜1,000km'], [1000, 9, '1,000km 以上']];
-let thick = true, branchOn = true;   // branchOn：枝分かれを描く
+let thick = true, branchOn = true, indepOn = false;   // indepOn：法人別の構造を使わず、各定義の関係だけで図を作る   // branchOn：枝分かれを描く
 const widthOf = l => { if (!thick) return LW; const k = SIZE.km[l.id]; return k == null ? TIERS[0][1] : TIERS.filter(t => k >= t[0]).pop()[1]; };
 const gap = () => thick ? 10 : 6;   // 束の中の線の間隔。太い線どうしが重ならない値にする
 const $ = id => document.getElementById(id);
@@ -100,12 +100,17 @@ function family(p, keep = () => true) {
 }
 const BASE_ORDER = GROUPS.flatMap(([g]) => LINES.filter(l => l.g === g && !l.into && !l.from).flatMap(p => family(p)));
 const baseIdx = new Map(BASE_ORDER.map((l, i) => [l.id, i]));
+// 独立に作る図で使う、法人別に頼らない順：開業（設立）の古い順、同じなら線の id の順
+const startIdx = new Map([...LINES].sort((a, b) => D(a.start) - D(b.start) || (a.id < b.id ? -1 : 1)).map((l, i) => [l.id, i]));
 
 // ---- 配置 ------------------------------------------------------------------
 // opt.order：セッションに入るまとまりの先頭の線の並び（省略時は保存済みの並び、なければ発見的な並び）
 // opt.hideOut：セッションに入らない会社を描かない
 function layout(relKey, opt = {}) {
   const rel = RELS[relKey], isBase = relKey === 'base';
+  // 独立に作る図（法人別以外で indepOn のとき）：法人の束（合併していた期間）、親子の線を隣に保つ並び、
+  // 吸収・分割で親の線へ寄る曲線、法人別の並びを、どれも使わない。線（会社）と、その定義のセッションのみで作る。
+  const indep = !isBase && indepOn, LEG = indep ? [] : LEGAL, bIdx = indep ? startIdx : baseIdx;
   const live = s => ({ ...s, members: s.members.filter(m => byId[m.id]).map(m => ({ ...m })) });
   const relS = rel.sessions.map(live).filter(s => s.members.length >= 2)
     .sort((a, b) => Math.min(...a.members.map(m => D(m.from))) - Math.min(...b.members.map(m => D(m.from))));
@@ -120,21 +125,21 @@ function layout(relKey, opt = {}) {
     for (const v of hist.values()) v.sort((a, b) => a.from - b.from);
     // まとまりの先頭：親子（吸収・分割）の線は隣に保つ。ただし、親がセッションに入らず子が入る場合（国鉄と JR 各社など）は、
     // 子を別のまとまりの先頭にして、同じセッションの線の隣へ移す。
-    const isHead = l => (!l.into && !l.from) || (hist.has(l.id) && !hist.has(l.into || l.from));
-    const cut = p => family(p, k => !isHead(k));
-    const heads = LINES.filter(isHead).sort((a, b) => baseIdx.get(a.id) - baseIdx.get(b.id));
+    const isHead = l => indep || (!l.into && !l.from) || (hist.has(l.id) && !hist.has(l.into || l.from));
+    const cut = p => indep ? [p] : family(p, k => !isHead(k));
+    const heads = LINES.filter(isHead).sort((a, b) => bIdx.get(a.id) - bIdx.get(b.id));
     // 隣に保つ先頭の組：法人のセッション（合併）で一緒になる線、セッションに入らない親と先頭になった最初の子
     const atomOf = new Map(heads.map(h => [h.id, [h]])), legalGlued = new Set();
     const glue = ids => {
-      const hs = [...new Set(ids.map(id => atomOf.get(id)).filter(Boolean).flat())].sort((a, b) => baseIdx.get(a.id) - baseIdx.get(b.id));
+      const hs = [...new Set(ids.map(id => atomOf.get(id)).filter(Boolean).flat())].sort((a, b) => bIdx.get(a.id) - bIdx.get(b.id));
       for (const h of hs) atomOf.set(h.id, hs);
     };
-    for (const s of LEGAL) { const ids = [s.anchor, ...s.members.map(m => m.id)]; glue(ids); for (const id of ids) legalGlued.add(id); }
-    for (const h of heads) if (!hist.has(h.id)) {
-      const kid = cut(h).flatMap(l => l.kids).filter(isHead).sort((a, b) => baseIdx.get(a.id) - baseIdx.get(b.id))[0];
+    for (const s of LEG) { const ids = [s.anchor, ...s.members.map(m => m.id)]; glue(ids); for (const id of ids) legalGlued.add(id); }
+    if (!indep) for (const h of heads) if (!hist.has(h.id)) {
+      const kid = cut(h).flatMap(l => l.kids).filter(isHead).sort((a, b) => bIdx.get(a.id) - bIdx.get(b.id))[0];
       if (kid) glue([h.id, kid.id]);
     }
-    const atoms = [...new Set(atomOf.values())].map(hs => ({ hs, h: (hs.map(x => hist.get(x.id)).find(Boolean)) || null, i: baseIdx.get(hs[0].id) }));
+    const atoms = [...new Set(atomOf.values())].map(hs => ({ hs, h: (hs.map(x => hist.get(x.id)).find(Boolean)) || null, i: bIdx.get(hs[0].id) }));
     const finalOf = new Map(atoms.filter(a => a.h).flatMap(a => a.hs.map(h => [h.id, a.h[a.h.length - 1].si])));
     finalOut = finalOf;
     // 発見的な並び：同じセッションに属する線を隣に置き、加入が早い線を中心に、遅い線を外側に置く（再帰的に）。
@@ -161,7 +166,7 @@ function layout(relKey, opt = {}) {
       // 集まりの並びは「法人別」の並びに合わせる（合併で一緒になる会社の集まりどうしが隣になる）
       const blocks = new Map();
       for (const id of treeOrder) (blocks.get(finalOf.get(id)) || blocks.set(finalOf.get(id), []).get(finalOf.get(id))).push(id);
-      if (!rel.keepOrder) treeOrder = [...blocks.values()].sort((a, b) => Math.min(...a.map(id => baseIdx.get(id))) - Math.min(...b.map(id => baseIdx.get(id)))).flat();
+      if (!rel.keepOrder) treeOrder = [...blocks.values()].sort((a, b) => Math.min(...a.map(id => bIdx.get(id))) - Math.min(...b.map(id => bIdx.get(id)))).flat();
       for (const id of heur) if (!treeOrder.includes(id)) {   // 合併で一緒になる線などは、同じ組の線の直後に入れる
         const mate = (atomOf.get(id) || []).map(h => treeOrder.indexOf(h.id)).filter(i => i >= 0);
         if (mate.length) treeOrder.splice(Math.max(...mate) + 1, 0, id); else treeOrder.push(id);
@@ -169,7 +174,7 @@ function layout(relKey, opt = {}) {
     }
     const sameSet = o => o && o.length === heur.length && new Set(o).size === o.length && o.every(id => finalOf.has(id));
     // 保存した並びは、今のセッションの線と一致するものだけを使う（データを作り直した定義では、結合の並びが古いことがあるため、次の候補へ進む）
-    const cands = opt.order ? [opt.order] : [treeOrder, ...(opt.noSaved ? [] : [(typeof COUPLED !== 'undefined' && COUPLED[orderMethod] || {})[relKey], ORDER[relKey]])];
+    const cands = opt.order ? [opt.order] : [treeOrder, ...(opt.noSaved ? [] : [...(indep ? [(typeof ORDER_INDEP !== 'undefined' ? ORDER_INDEP : {})[relKey]] : [(typeof COUPLED !== 'undefined' && COUPLED[orderMethod] || {})[relKey], ORDER[relKey]])])];
     order = cands.find(sameSet) || heur;
     // 行：セッションに入る線を並べ、セッションに入らない子の線は、同じセッションのまとまりの外側の端に置く。
     // 親が束に入ったあとは間の行が空くため、子の分岐の曲線が横切る線が減る。
@@ -203,7 +208,7 @@ function layout(relKey, opt = {}) {
     groupTop.push(y);
     let prev = null;
     for (const l of lines) {
-      if (prev && (isBase || gi === 1) && root(prev) !== root(l)) y += FAM;
+      if (prev && (isBase || (gi === 1 && !indep)) && root(prev) !== root(l)) y += FAM;
       y += (isBase ? l.pad || 0 : 0) * ROW; Y.set(l.id, y); y += ROW; prev = l;
     }
     if (lines.length) y += GGAP - ROW;
@@ -211,7 +216,7 @@ function layout(relKey, opt = {}) {
   const shown = LINES.filter(l => Y.has(l.id));
 
   // セッションの中の位置。法人のセッションは data.js の指定、ほかは行の順から決める。
-  const sessions = [...LEGAL.map(live), ...relS], mem = new Map(shown.map(l => [l.id, []]));
+  const sessions = [...LEG.map(live), ...relS], mem = new Map(shown.map(l => [l.id, []]));
   for (const s of sessions) {
     const ms = [...new Set(s.members.map(m => m.id))].filter(id => Y.has(id)).sort((a, b) => Y.get(a) - Y.get(b));
     s.slots = [];
@@ -242,7 +247,7 @@ function layout(relKey, opt = {}) {
       if (k > 0 && k >= bestK) { bestK = k; bestDy = (m.ty - Y.get(l.id)) * k; }
     }
     y += bestDy;
-    const p = byId[l.into || l.from];
+    const p = !indep && byId[l.into || l.from];
     if (p && Y.has(p.id)) {
       if (l.into) y += (pY(p, x) - y) * smooth((x - (l.x1 - CW)) / CW);
       else y += (pY(p, Math.min(x, p.x1)) - y) * (1 - smooth((x - l.x0) / CW));
@@ -260,11 +265,11 @@ function layout(relKey, opt = {}) {
     const xi = Math.ceil(l.x0 + 1e-6), n = Math.max(0, Math.ceil(l.x1) - xi), ys = new Array(n), win = new Uint8Array(n + 1);
     const mark = (a, b) => { for (let i = Math.max(0, Math.floor(a) - xi - 1), e = Math.min(n, Math.ceil(b) - xi + 2); i < e; i++) win[i] = 1; };
     for (const m of mem.get(l.id)) { if (!m.born) mark(m.xa - CW, m.xa); if (m.xb !== Infinity) mark(m.xb, m.xb + CW); }
-    const par = byId[l.into || l.from];
+    const par = !indep && byId[l.into || l.from];
     if (par && Y.has(par.id)) { if (l.into) mark(l.x1 - CW, l.x1); else mark(l.x0, l.x0 + CW); }
     for (let i = 0; i < n; i++) ys[i] = i > 0 && !win[i] && !win[i - 1] ? ys[i - 1] : yAt(l, xi + i);
     if (n && xi + n - 1 >= l.x1) ys.length = n - 1;
-    geo.set(l.id, { xi, ys, ya: yAt(l, l.x0), yb: yAt(l, l.x1), home: Y.get(l.id), row: Y.get(l.id), curved: !!(l.into || l.from || mem.get(l.id).length) });
+    geo.set(l.id, { xi, ys, ya: yAt(l, l.x0), yb: yAt(l, l.x1), home: Y.get(l.id), row: Y.get(l.id), curved: !!((!indep && (l.into || l.from)) || mem.get(l.id).length) });
   }
   // 枝分かれ（Di Giacomo et al. 2020 の Storyline with Ubiquitous Actors）：1社が同じ時刻に複数のセッションに属するとき、
   // 線の本体は 1 つのセッション（重みが最も大きい所属）に入り、ほかの所属には本体から分かれた枝を入れる。
@@ -311,7 +316,7 @@ function layout(relKey, opt = {}) {
     for (const g of grs) g.its.forEach((it, i) => { geo.get(it.l.id).home = g.y + g.offs[i]; });
   }
   const AXIS_Y = y + 4;
-  return { relKey, rel, isBase, opt, groups, groupTop, sessions, inRel, shown, geo, branches, order, finalOf: finalOut, situ, SITU_TOP, AXIS_Y, H: AXIS_Y + 44 };
+  return { relKey, rel, isBase, indep, opt, groups, groupTop, sessions, inRel, shown, geo, branches, order, finalOf: finalOut, situ, SITU_TOP, AXIS_Y, H: AXIS_Y + 44 };
 }
 
 // 交差の数：整数の x ごとの y を比べ、2 本の線の上下が入れ替わった回数を数える
@@ -509,7 +514,8 @@ function draw(L) {
   let bands = '', names = '';
   // 名前を置いた範囲。線の始まりの社名は位置が決まっているため、改称の名前を探す前に全て登録しておく
   // （登録しないと、後で描く線の始まりの社名と、先に置いた改称の名前が重なる）。
-  const placed = L.shown.filter(l => !l.from).map(l => { const g = L.geo.get(l.id), w = textW(l.first) * 0.8; return [l.x0 - 11 - w, g.ya - 6, l.x0 - 11, g.ya + 6]; });
+  const free = l => !l.from || L.indep;   // 始まりに社名を出す線（独立に作る図では、分かれてできた線も親から離れて始まる）
+  const placed = L.shown.filter(free).map(l => { const g = L.geo.get(l.id), w = textW(l.first || l.last || '') * 0.8; return [l.x0 - 11 - w, g.ya - 6, l.x0 - 11, g.ya + 6]; });
   noLabel.length = 0;   // 置き場所がなく名前を出せなかった改称（検査で数える）（改称の名前を、セッションの名前とほかの改称の名前に重ねない）
   for (const s of L.sessions) {
     if (!s.slots.length) continue;
@@ -559,7 +565,7 @@ function draw(L) {
     const g = L.geo.get(l.id), d = pathOf(l, g), dim = !isBase && !L.inRel.has(l.id);
     // 分かれ方の区別：親の線がそのあとも続く場合は「線区の引き継ぎ」とし、分かれる曲線を点線にする。
     // 親の線がその日に終わる場合（国鉄の分割）は「分割」とし、実線のままにする。
-    const par = l.from && byId[l.from], transfer = par && (!par.end || D(par.end) > D(l.start) + 1e-6);
+    const par = !L.indep && l.from && byId[l.from], transfer = par && (!par.end || D(par.end) > D(l.start) + 1e-6);
     out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis" d="${transfer ? pathFrom(l, g, l.x0 + CW) : d}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"/>`
          + (transfer ? `<path class="xfer" d="${pathTo(l, g, l.x0 + CW)}" stroke="${l.c}" style="stroke-width:${Math.max(2, widthOf(l) - 1)}"/>` : '')
          + `<path class="hit" d="${d}"/>`
@@ -568,8 +574,8 @@ function draw(L) {
     // 出来事の点：分岐（線区の引き継ぎ・分割）で始まる線の始点と、合併・廃止で終わる線の終点。押すと出来事の文と出典を出す
     if (l.from) evs += `<circle class="ev" data-id="${esc(l.id)}" data-k="s" cx="${l.x0}" cy="${g.ya}" r="3.6" stroke="${l.c}"/>`;
     if (l.end) evs += `<circle class="ev" data-id="${esc(l.id)}" data-k="e" cx="${l.x1}" cy="${g.yb}" r="3.6" stroke="${l.c}"/>`;
-    if (!l.from) out += `<circle cx="${l.x0}" cy="${g.ya}" r="4.6" fill="#fff" stroke="${l.c}" stroke-width="2.6"/>`
-                      + `<text class="lab first" x="${l.x0 - 11}" y="${g.ya + 4}" text-anchor="end" fill="${labelColor(l)}">${esc(l.first)}</text>`;
+    if (free(l)) out += `<circle cx="${l.x0}" cy="${g.ya}" r="4.6" fill="#fff" stroke="${l.c}" stroke-width="2.6"/>`
+                      + `<text class="lab first" x="${l.x0 - 11}" y="${g.ya + 4}" text-anchor="end" fill="${labelColor(l)}">${esc(l.first || l.last || '')}</text>`;
     for (const [dt, nm] of l.ren || []) {   // 改称：線の上に短い縦線と、改称後の社名を出す（名前は、ほかの線と文字に重ならない位置に置く）
       const x = X(D(dt)); if (x <= l.x0 || x >= l.x1) continue;
       const i = Math.min(g.ys.length - 1, Math.max(0, Math.round(x - g.xi))), y = g.ys[i] ?? g.ya;
@@ -681,6 +687,7 @@ let relNow = RELS[location.hash.slice(1)] ? location.hash.slice(1) : 'base';
 $('tabs').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.rel === relNow) return; relNow = b.dataset.rel; history.replaceState(null, '', '#' + relNow); show(relNow); };
 $('hide').onchange = () => show(relNow);
 $('thick').onchange = () => { thick = $('thick').checked; if (mode === 'story') show(relNow); };
+$('indep').onchange = () => { indepOn = $('indep').checked; if (mode === 'story') show(relNow, { still: true }); };
 $('branch').onchange = () => { branchOn = $('branch').checked; if (mode === 'story') show(relNow, { still: true }); };
 addEventListener('keydown', e => {   // 左右の矢印キーで定義を切り替える（入力欄の操作中は除く）
   if (e.target.closest && e.target.closest('input, select, textarea') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
