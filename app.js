@@ -254,8 +254,15 @@ function layout(relKey, opt = {}) {
   const pY = (p, x) => { const g = geo.get(p.id); return g && Number.isInteger(x) && x >= g.xi && x < g.xi + g.ys.length ? g.ys[x - g.xi] : yAt(p, x); };
   const depth = l => { let n = 0; while (l.into || l.from) { l = byId[l.into || l.from]; n++; } return n; };
   for (const l of [...shown].sort((a, b) => depth(a) - depth(b))) {   // 親を先に計算する
-    const xi = Math.ceil(l.x0 + 1e-6), ys = [];
-    for (let x = xi; x < l.x1; x++) ys.push(yAt(l, x));
+    // y が変わりうるのは、所属の出入りと親への合流・分岐の幅 CW の区間（窓）の中だけである。
+    // 窓の外では y が一定のため、窓の外が続く間は直前の値を使い、yAt を呼ばない（配置の計算を速くするため）。
+    const xi = Math.ceil(l.x0 + 1e-6), n = Math.max(0, Math.ceil(l.x1) - xi), ys = new Array(n), win = new Uint8Array(n + 1);
+    const mark = (a, b) => { for (let i = Math.max(0, Math.floor(a) - xi - 1), e = Math.min(n, Math.ceil(b) - xi + 2); i < e; i++) win[i] = 1; };
+    for (const m of mem.get(l.id)) { if (!m.born) mark(m.xa - CW, m.xa); if (m.xb !== Infinity) mark(m.xb, m.xb + CW); }
+    const par = byId[l.into || l.from];
+    if (par && Y.has(par.id)) { if (l.into) mark(l.x1 - CW, l.x1); else mark(l.x0, l.x0 + CW); }
+    for (let i = 0; i < n; i++) ys[i] = i > 0 && !win[i] && !win[i - 1] ? ys[i - 1] : yAt(l, xi + i);
+    if (n && xi + n - 1 >= l.x1) ys.length = n - 1;
     geo.set(l.id, { xi, ys, ya: yAt(l, l.x0), yb: yAt(l, l.x1), home: Y.get(l.id), row: Y.get(l.id), curved: !!(l.into || l.from || mem.get(l.id).length) });
   }
   // 右端の社名：線の終わりの真横（yb）に置く。隣の社名と重なる場合のみ、重なる社名の組をまとめて上下に広げ、
@@ -283,18 +290,33 @@ function layout(relKey, opt = {}) {
 }
 
 // 交差の数：整数の x ごとの y を比べ、2 本の線の上下が入れ替わった回数を数える
+// 交差の数：2本の線の上下の符号が入れ替わる回数。符号が変わりうるのは、どちらかの線の y が変わる列だけなので、
+// 重なる範囲の最初の列と、2本の「y が変わる列」の和集合だけで符号を調べる（全ての列を調べた結果と同じ数になる）。
 function countCrossings(L) {
   const g = L.shown.map(l => L.geo.get(l.id));
+  for (const G of g) if (!G.mv) {
+    const mv = []; let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < G.ys.length; i++) { const y = G.ys[i]; if (y < lo) lo = y; if (y > hi) hi = y; if (i && y !== G.ys[i - 1]) mv.push(G.xi + i); }
+    G.mv = mv; G.lo = lo; G.hi = hi;
+  }
   let n = 0;
   for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
     const A = g[i], B = g[j];
     if (!A.curved && !B.curved) continue;   // 曲がらない線どうしは交差しない
     const xs = Math.max(A.xi, B.xi), xe = Math.min(A.xi + A.ys.length, B.xi + B.ys.length);
-    let prev = 0;
-    for (let x = xs; x < xe; x++) {
+    // 重なる期間がない線どうしと、y の範囲が重ならない線どうし（一方が常に上）は交差しない
+    if (xs >= xe || (!A.mv.length && !B.mv.length) || A.hi < B.lo - 0.05 || B.hi < A.lo - 0.05) continue;
+    let prev = 0, p = 0, q = 0, x = xs;
+    const am = A.mv, bm = B.mv;
+    while (p < am.length && am[p] <= xs) p++;
+    while (q < bm.length && bm[q] <= xs) q++;
+    while (x < xe) {
       const d = A.ys[x - A.xi] - B.ys[x - B.xi], s = d > 0.05 ? 1 : d < -0.05 ? -1 : 0;
       if (s && prev && s !== prev) n++;
       if (s) prev = s;
+      const nx = Math.min(p < am.length ? am[p] : Infinity, q < bm.length ? bm[q] : Infinity);
+      if (nx === am[p]) p++; if (nx === bm[q]) q++;
+      x = nx;
     }
   }
   return n;
@@ -302,20 +324,24 @@ function countCrossings(L) {
 
 // 並びの探索：発見的な並びを初期値に、交差の数が減る「隣の入れ替え」と「1 つを別の位置へ移す」を採用していく。
 // 結果は optimize.js が data-order.js に保存する（ページを開くたびには計算しない）。
-function optimize(relKey, budgetMs = 60000, cost = o => countCrossings(layout(relKey, { order: o })), init = null) {
-  const t0 = performance.now();
+// 探索の乱数：種を指定できる擬似乱数（mulberry32）。同じ種なら同じ探索になり、種を変えて結果の揺らぎを測れる
+let rand = Math.random;
+const seedRand = s => { let t = s >>> 0; rand = () => { t += 0x6D2B79F5; let r = Math.imul(t ^ t >>> 15, 1 | t); r ^= r + Math.imul(r ^ r >>> 7, 61 | r); return ((r ^ r >>> 14) >>> 0) / 4294967296; }; };
+function optimize(relKey, budgetMs = 60000, cost = o => countCrossings(layout(relKey, { order: o })), init = null, maxEvals = Infinity) {
+  const t0 = performance.now(), go = () => performance.now() - t0 < budgetMs && evals < maxEvals;   // 時間か評価の回数で止める
+  let evals = 1;
   let order = (init || layout(relKey, { noSaved: true }).order).slice(), best = cost(order);
   const start = best;
-  let improved = true, evals = 1;
-  while (improved && performance.now() - t0 < budgetMs) {
+  let improved = true;
+  while (improved && go()) {
     improved = false;
-    for (let i = 0; i + 1 < order.length && performance.now() - t0 < budgetMs; i++) {
+    for (let i = 0; i + 1 < order.length && go(); i++) {
       const o = order.slice(); [o[i], o[i + 1]] = [o[i + 1], o[i]];
       const c = cost(o); evals++;
       if (c < best) { best = c; order = o; improved = true; }
     }
-    for (let k = 0; k < order.length && performance.now() - t0 < budgetMs; k++) {
-      const i = Math.floor(Math.random() * order.length), j = Math.floor(Math.random() * order.length);
+    for (let k = 0; k < order.length && go(); k++) {
+      const i = Math.floor(rand() * order.length), j = Math.floor(rand() * order.length);
       if (i === j) continue;
       const o = order.slice(); o.splice(j, 0, o.splice(i, 1)[0]);
       const c = cost(o); evals++;
@@ -341,14 +367,15 @@ const pairW = (method, r, s, sel) => method === 'star' ? +(r === 'base' || s ===
   : method === 'subset' ? +(sel.includes(r) && sel.includes(s)) : 0;
 // 並びを動かせるビューは B・C・D（法人別は固定の行、資本は親子の木の順、色相は色相の順で決まるため）
 const FREE = ['B', 'C', 'D'];
-function coupledOptimize(method, lambda, budgetMs = 30000, rounds = 2, sel = VIEWS6, start = ORDER) {
+function coupledOptimize(method, lambda, maxEvals = 1000, rounds = 2, sel = VIEWS6, start = ORDER, seed = 1) {
+  seedRand(seed);
   const orders = {}, ranks = {};
   for (const k of VIEWS6) { const L = layout(k, start[k] && FREE.includes(k) ? { order: start[k] } : {}); orders[k] = (L.order || []).slice(); ranks[k] = rankOf(L); }
   const free = FREE.filter(k => method !== 'subset' || sel.includes(k));
   for (let r = 0; r < rounds; r++) for (const k of free) {
     const cost = o => { const L = layout(k, { order: o }), rk = rankOf(L);
       return countCrossings(L) + lambda * VIEWS6.reduce((s, v) => s + (v === k ? 0 : pairW(method, k, v, sel) * orderDist(rk, ranks[v])), 0); };
-    orders[k] = optimize(k, budgetMs, cost, orders[k]).order;
+    orders[k] = optimize(k, Infinity, cost, orders[k], maxEvals).order;   // 評価の回数で止める（並列の実行の混み具合に左右されないため）
     ranks[k] = rankOf(layout(k, { order: orders[k] }));
   }
   return { orders: Object.fromEntries(free.map(k => [k, orders[k]])), ...coupledMetrics(orders) };
