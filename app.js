@@ -1,4 +1,4 @@
-// 図の配置・描画・操作・検査。data.js・data-auto.js・data-relations.js・data-order.js を読み込んだあとに実行する。
+// 図の配置・描画・操作・検査。data.js・data-auto.js・data-defunct.js・data-relations.js・data-order.js を読み込んだあとに実行する。
 // セッション（線を近づける集まり）の定義は、切り替えボタンで選ぶ。
 
 // ---- 共通の定数と関数 -------------------------------------------------------
@@ -55,7 +55,8 @@ function hsl(hex) {
   RELATIONS.E = { name: 'E. 色相', desc: '会社の色の色相（色相環を 30 度ずつ 12 区間に分けたもの）が同じ会社。灰色に近い色と、色が未確認の会社は入らない', sessions, order, keepOrder: true };
 }
 const byId = Object.fromEntries(LINES.map(l => [l.id, l]));
-for (const l of LINES) { l.x0 = X(D(l.start)); l.x1 = X(D(l.end || NOW)); l.kids = []; }
+// 始点と終点が同じ年（または同じ年月）の線は、その年（月）の終わりまで描く（期間の長さが分からないため、桁の幅だけ描く）
+for (const l of LINES) { l.x0 = X(D(l.start)); l.x1 = X(D(l.end || NOW) + (l.end && l.end === l.start ? (l.end.length === 4 ? 1 : l.end.length === 7 ? 1 / 12 : 0) : 0)); l.kids = []; }
 for (const l of LINES) if (l.into || l.from) byId[l.into || l.from].kids.push(l);
 const textW = s => [...s].reduce((n, c) => n + (c.charCodeAt(0) < 256 ? 8 : 13.5), 0);
 const MR = LEAD + 16 + Math.max(...LINES.filter(l => !l.end).map(l => (l.logo ? 90 : 10) + textW(l.last)));
@@ -92,10 +93,11 @@ for (const r of Object.values(RELS)) r.short = r.short || r.name.replace(/^[A-D]
 // 親子の線の並び：吸収された線と分かれた線を、親の線の隣に置く。keep は、親と同じまとまりに残す子の条件。
 // 親に近い順は「吸収された線（吸収が早い順）→ 分かれた線（分かれたのが遅い順）」。
 // この順にすると、遠い線が親へ出入りするとき、近い線が存在する期間を横切らない。
+// ord（merge_defunct.py が付ける）がある子は、その順を優先する（同じ親の子には全て付く）。
 function family(p, keep = () => true) {
   const key = k => k.into ? [0, D(k.end)] : [1, -D(k.start)];
   const side = s => p.kids.filter(k => keep(k) && (k.side || 'up') === s)
-    .map((k, i) => [k, i]).sort(([a, i], [b, j]) => key(a)[0] - key(b)[0] || key(a)[1] - key(b)[1] || i - j).map(([k]) => family(k, keep));
+    .map((k, i) => [k, i]).sort(([a, i], [b, j]) => (a.ord ?? 0) - (b.ord ?? 0) || key(a)[0] - key(b)[0] || key(a)[1] - key(b)[1] || i - j).map(([k]) => family(k, keep));
   return [...side('up').reverse().flat(), p, ...side('down').flat()];
 }
 const BASE_ORDER = GROUPS.flatMap(([g]) => LINES.filter(l => l.g === g && !l.into && !l.from).flatMap(p => family(p)));
@@ -249,8 +251,10 @@ function layout(relKey, opt = {}) {
     y += bestDy;
     const p = !indep && byId[l.into || l.from];
     if (p && Y.has(p.id)) {
-      if (l.into) y += (pY(p, x) - y) * smooth((x - (l.x1 - CW)) / CW);
-      else y += (pY(p, Math.min(x, p.x1)) - y) * (1 - smooth((x - l.x0) / CW));
+      // 曲線の幅は CW。線が CW より短い場合は、線の長さに合わせる（短い線も自分の行から始まり、終点で親に届く）
+      const w = Math.min(CW, Math.max(1, l.x1 - l.x0));
+      if (l.into) y += (pY(p, x) - y) * smooth((x - (l.x1 - w)) / w);
+      else y += (pY(p, Math.min(x, p.x1)) - y) * (1 - smooth((x - l.x0) / w));
     }
     return y;
   };
@@ -515,7 +519,7 @@ function draw(L) {
   // 名前を置いた範囲。線の始まりの社名は位置が決まっているため、改称の名前を探す前に全て登録しておく
   // （登録しないと、後で描く線の始まりの社名と、先に置いた改称の名前が重なる）。
   const free = l => !l.from || L.indep;   // 始まりに社名を出す線（独立に作る図では、分かれてできた線も親から離れて始まる）
-  const placed = L.shown.filter(free).map(l => { const g = L.geo.get(l.id), w = textW(l.first || l.last || '') * 0.8; return [l.x0 - 11 - w, g.ya - 6, l.x0 - 11, g.ya + 6]; });
+  const placed = L.shown.filter(free).map(l => { const g = L.geo.get(l.id), w = textW(l.first || l.last || '') * 0.8; return [l.x0 - 11 - w, g.ya - 9, l.x0 - 9, g.ya + 8]; });
   noLabel.length = 0;   // 置き場所がなく名前を出せなかった改称（検査で数える）（改称の名前を、セッションの名前とほかの改称の名前に重ねない）
   for (const s of L.sessions) {
     if (!s.slots.length) continue;
@@ -566,7 +570,7 @@ function draw(L) {
     // 分かれ方の区別：親の線がそのあとも続く場合は「線区の引き継ぎ」とし、分かれる曲線を点線にする。
     // 親の線がその日に終わる場合（国鉄の分割）は「分割」とし、実線のままにする。
     const par = !L.indep && l.from && byId[l.from], transfer = par && (!par.end || D(par.end) > D(l.start) + 1e-6);
-    out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis" d="${transfer ? pathFrom(l, g, l.x0 + CW) : d}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"/>`
+    out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis${l.end ? ' gone' : ''}" d="${transfer ? pathFrom(l, g, l.x0 + CW) : d}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"/>`
          + (transfer ? `<path class="xfer" d="${pathTo(l, g, l.x0 + CW)}" stroke="${l.c}" style="stroke-width:${Math.max(2, widthOf(l) - 1)}"/>` : '')
          + `<path class="hit" d="${d}"/>`
          + L.branches.filter(b => b.id === l.id).map(b => { const bd = 'M' + b.ys.map((y, i) => `${b.xi + i} ${y.toFixed(1)}`).join('L');
@@ -581,7 +585,9 @@ function draw(L) {
       const i = Math.min(g.ys.length - 1, Math.max(0, Math.round(x - g.xi))), y = g.ys[i] ?? g.ya;
       const w = textW(nm) * 0.8 + 4, cands = [...[0, 18, 36, 60].flatMap(dx => [[x + 2 + dx, y - 7], [x + 2 + dx, y + 16]]), [x - w - 2, y - 7], [x - w - 2, y + 16], [x + 2, y - 19], [x + 2, y + 28], [x - w - 2, y - 19], [x - w - 2, y + 28]];   // 名前は矢印の右上（または右下）に置き、空きがなければ右へずらし、それでもなければ矢印の左に置く
       const ok = ([tx, ty]) => !placed.some(b => tx < b[2] && b[0] < tx + w && ty - 10 < b[3] && b[1] < ty + 2)
-        && !L.shown.some(o => { const og = L.geo.get(o.id); for (let xx = Math.ceil(tx); xx < tx + w; xx += 3) { const k = xx - og.xi; if (k >= 0 && k < og.ys.length && og.ys[k] > ty - 11 && og.ys[k] < ty + 3) return true; } return false; });
+        && !L.shown.some(o => { const og = L.geo.get(o.id); if (og.xi > tx + w || og.xi + og.ys.length < tx - 1) return false;
+          for (let xx = Math.ceil(tx); xx < tx + w; xx++) { const k = xx - og.xi; if (k < 0 || k >= og.ys.length) continue; const a = og.ys[k], b = og.ys[k + 1] ?? a;   // 隣の点との間も調べる（急な曲線の見落としを防ぐ）
+            if (Math.max(a, b) > ty - 11 && Math.min(a, b) < ty + 3) return true; } return false; });
       const pos = cands.find(ok);
       // 改称の印：線の上に、改称の位置から右向きの短い矢印を載せる（この位置から右がこの名前）
       // 改称の印：線そのものを、改称の位置から短い区間だけ矢印（→）の形にする
@@ -593,7 +599,7 @@ function draw(L) {
     if (!l.end) out += `<path class="lead" d="${leadOf(l, g.yb, g.home)}" stroke="${l.c}"/>`
                      + (l.logo ? `<image href="logos/${esc(l.logo)}.svg" x="${LX + 6}" y="${g.home - 11}" width="72" height="22" preserveAspectRatio="xMinYMid meet"/>` : '')
                      + `<text class="lab now" x="${LX + (l.logo ? 86 : 6)}" y="${g.home + 4.5}" fill="${labelColor(l)}">${esc(l.last)}</text>`;
-    else if (l.last && !l.ren) out += `<text class="lab last" x="${l.labelAt ? X(l.labelAt) : l.x1 - 12}" y="${g.yb - 9}" text-anchor="end" fill="${INK}">${esc(l.last)}</text>`;
+    else if (l.last && !l.ren && !l.nolast) out += `<text class="lab last" x="${l.labelAt ? X(l.labelAt) : l.x1 - 12}" y="${g.yb - 9}" text-anchor="end" fill="${INK}">${esc(l.last)}</text>`;
     out += '</g>';
   }
   svg.innerHTML = out + `<g class="fade">${names}</g><g class="evs">${evs}</g>`;
@@ -732,6 +738,9 @@ function tipFor(l) {
   return `<b>${esc(l.last || l.first)}</b>`
     + `<div>${l.first && l.first !== l.last ? esc(l.first) + '　' : ''}${ym(l.start)}〜${l.end ? ym(l.end) : '現在'}</div>`
     + `<div class="s">色：${l.colorSrc === 'official' ? '公式のロゴ・サイトから調べた色' : l.colorSrc === 'commons' ? 'Wikimedia Commons のロゴの色（公式の出典は未確認）' : l.end ? '現存しない会社' : '未確認'}</div>`
+    + (l.unv ? '<div class="s unv">出典が未確認（Wikipedia などの手がかりの値）</div>' : '')
+    + (l.aka ? `<div class="s">社名の移り変わり：${esc(l.aka)}</div>` : '') + (l.route ? `<div class="s">路線：${esc(l.route)}</div>` : '')
+    + (l.utext ? `<div class="s">未確認の内容：${esc(l.utext)}</div>` : '')
     + (l.ren || []).map(([dt, nm]) => `<div class="s">${ym(dt)}　${esc(nm)}に改称</div>`).join('')
     + ss.map(s => { const m = s.slots.find(m => m.id === l.id); return `<div class="s">${esc(s.name)}：${ym(m.from)}〜${m.to ? ym(m.to) : '現在'}</div>`; }).join('')
     + ((cur.rel.detail || {})[l.id] || []).map(t => `<div class="d">${esc(t)}</div>`).join('')
@@ -760,8 +769,9 @@ function openEvent(el, e) {
   const date = s ? l.start : l.end, text = s ? (l.stext || l.first + 'が設立') : l.etext, refs = (s ? l.sref : l.eref) || [], unv = s ? l.sunv : l.eunv;
   const pop = $('pop');
   pop.innerHTML = `<button class="x" aria-label="閉じる">×</button><div class="dt">${esc(date)}</div><div class="tx">${esc(text || '')}</div>`
-    + (refs.length ? `<div class="rf">出典：${refs.map(k => REFS[k] ? `<a href="${esc(REFS[k][1])}" target="_blank" rel="noopener">${esc(REFS[k][0])}</a>` : '').join('、')}</div>` : '')
-    + (unv ? `<div class="rf unv">${esc(unv)}は未確認</div>` : '');
+    + (refs.length ? `<div class="rf">出典：${refs.map(k => !REFS[k] ? '' : REFS[k][1] ? `<a href="${esc(REFS[k][1])}" target="_blank" rel="noopener">${esc(REFS[k][0])}</a>` : esc(REFS[k][0])).join('、')}</div>` : '')
+    + (unv ? `<div class="rf unv">${esc(unv)}は未確認</div>` : '')
+    + (l.utext ? `<div class="rf">この事業者で未確認の内容：${esc(l.utext)}</div>` : '');
   pop.hidden = false; $('tip').hidden = true;
   pop.style.left = Math.max(8, Math.min(e.clientX + 12, innerWidth - pop.offsetWidth - 8)) + 'px';
   pop.style.top = Math.max(8, Math.min(e.clientY + 12, innerHeight - pop.offsetHeight - 8)) + 'px';
@@ -945,7 +955,7 @@ $('legend').innerHTML = [
   [sw('<path d="M2 11H18C28 11 28 4 44 4M18 11C28 11 28 18 44 18"/>'), '分割（元の会社はその日に消滅）'],
   [sw('<path d="M2 15H44"/><path d="M14 15C24 15 24 5 34 5" stroke-dasharray="3 3"/><path d="M34 5H44"/>'), '線区の引き継ぎ（元の会社は存続）'],
   [sw(TIERS.map((t, i) => `<path d="M${2 + i * 11} 11h8" stroke-width="${t[1]}" stroke-linecap="butt"/>`).join('')), '線の太さ＝営業キロ（' + TIERS.map(t => t[2]).join('／') + '）'],
-  [sw(`<path d="M2 11H44" stroke="${OLD}"/>`), '現存しない会社'],
+  [sw(`<path d="M2 11H44" stroke="${OLD}" stroke-dasharray="7 4" stroke-linecap="butt"/>`), '現存しない会社'],
   [sw(`<path d="M2 11H44" stroke="${PLAIN}"/>`), '色が未確認の会社'],
   [sw('<rect x="6" y="6" width="34" height="10" rx="5" fill="#AEB6BE" stroke="none"/>'), '情勢（期間）'],
   [sw(`<path d="M23 5l6 6l-6 6l-6 -6z" fill="${INK}" stroke="none"/>`), '情勢（出来事）'],
@@ -965,7 +975,7 @@ for (const l of LINES) {
   if (l.end) add(l.end, l.etext, l.eref, l.eunv);
 }
 for (const s of SESSIONS) { add(s.to, s.ttext, s.tref); for (const m of s.members) add(m.from, m.text, m.ref); }
-for (const [d, t, r] of EXTRA) add(d, t, r);
+for (const [d, t, r, u] of EXTRA) add(d, t, r, u);
 const EVENTS = [...ev.values()].map((e, i) => [e, i]).sort(([a, i], [b, j]) => D(a.date) - D(b.date) || i - j).map(([e]) => e);
 const order = [...new Set([...EVENTS.flatMap(e => e.refs), ...SITU.flatMap(e => e[3])])];
 const cite = refs => refs.map(k => `[${order.indexOf(k) + 1}]`).join(', ');
@@ -978,12 +988,12 @@ function fillTables() {
     `<tr><td>${esc(e.date)}</td><td>${esc(e.text)}</td><td>${cite(e.refs)}${e.unv ? `${e.refs.length ? ' ' : ''}<span class="unv">${WARN}${esc(e.unv)}は未確認</span>` : ''}</td></tr>`).join('');
   $('situ').innerHTML = SITU.map(([a, b, n, refs, , note]) =>
     `<tr><td>${a}${b ? '〜' + b : ''}</td><td>${esc(n)}${note ? `<span class="note-p">　※ ${esc(note)}</span>` : ''}</td><td>${cite(refs)}</td></tr>`).join('');
-  $('refs').innerHTML = order.map((k, i) => `<li>[${i + 1}] ${esc(REFS[k][0])} [Online]. Available: ${link(REFS[k][1])}${SEEN}</li>`).join('');
+  $('refs').innerHTML = order.map((k, i) => `<li>[${i + 1}] ${esc(REFS[k][0])}${REFS[k][1] ? ` [Online]. Available: ${link(REFS[k][1])}${SEEN}` : ''}</li>`).join('');
   $('relrefs').innerHTML = Object.entries(RELATION_URLS).map(([k, us]) => `<li>${esc(RELS[k].name)}（${us.length}件）：${us.map(link).join('、')}</li>`).join('');
 }
 for (const d of document.querySelectorAll('details.fold')) d.addEventListener('toggle', fillTables);
 $('nline').textContent = $('nline2').textContent = LINES.length;
-$('nodate').innerHTML = NODATE.length ? '線の始点の日付が未確認のため、図に線を描いていない事業者（' + NODATE.length + '社）：' + NODATE.map(n => esc(n[0])).join('、') : '';
+$('nodate').innerHTML = NODATE.length ? '線の始点または終点の日付が未確認のため、図に線を描いていない事業者（' + NODATE.length + '社）：' + NODATE.map(n => esc(n[0])).join('、') : '';
 
 show(relNow, { still: true });
 $('loading').remove();
