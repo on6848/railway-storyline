@@ -21,6 +21,27 @@
 
 ## 使った技術
 
+```mermaid
+flowchart LR
+  subgraph src["元のデータ"]
+    s1["各社の調査結果"]
+    s2["国土数値情報<br>鉄道データ"]
+    s3["鉄道統計年報"]
+  end
+  subgraph pc["手元の PC"]
+    py["Python の生成スクリプト<br>（非収録）"]
+  end
+  subgraph gh["GitHub Pages"]
+    data["data*.js"]
+    html["HTML・CSS"]
+  end
+  subgraph br["ブラウザ"]
+    js["JavaScript<br>線の配置・交差の数の計算"] --> svg["SVG の図"]
+  end
+  s1 & s2 & s3 --> py --> data --> js
+  html --> js
+```
+
 | 技術 | 用途 |
 |---|---|
 | JavaScript（ライブラリなし） | 線の配置、交差の数の計算、並びの探索、画面の操作 |
