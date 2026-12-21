@@ -347,12 +347,12 @@ function layout(relKey, opt = {}) {
       let seg = null;
       // 枝として残すのは、所属の重みが 1 の時刻（セッションに入りきった時刻）に本体と離れている区間のみ。
       // 出入りの途中だけ本体とずれる短い区間は、枝ではなく曲線の形の差なので描かない。
-      const flush = () => { if (seg && seg.full && seg.ys.length > 2) branches.push(seg); seg = null; };
+      const flush = () => { if (seg && seg.nfull >= CW && seg.ys.length > 2) branches.push(seg); seg = null; };   // 同時の期間が曲線の幅 CW より短い枝は描かない（分かれる曲線と戻る曲線が重なり、2本の線に見えるため）
       for (let i = 0; i < g.ys.length; i++) {
         const x = g.xi + i, t = g.ys[i], k = kOf(x), dy = (m.ty - t) * k;
         if (Math.abs(dy) > 0.5) {
           if (!seg) seg = { id: l.id, sn: m.sn, legal: m.legal, xi: Math.max(g.xi, x - 1), ys: i > 0 ? [g.ys[i - 1]] : [], curved: true };
-          seg.ys.push(t + dy); if (k > 0.999 && x > m.xa && x < m.xb && ms.some(o => o !== m && o.xa < x && x < o.xb)) seg.full = true;   // 別の所属と本当に同時の時刻
+          seg.ys.push(t + dy); if (k > 0.999 && x > m.xa && x < m.xb && ms.some(o => o !== m && o.xa < x && x < o.xb)) seg.nfull = (seg.nfull || 0) + 1;   // 別の所属と本当に同時の時刻
         } else if (seg) { seg.ys.push(t); flush(); }
       }
       flush();
