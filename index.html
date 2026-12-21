@@ -89,12 +89,17 @@
   .ln path.br { fill: none; stroke-linecap: round; stroke-linejoin: round; }
   .ln.dim path.br { opacity: .28; }
   #fig.hl .ln.self path.br { filter: brightness(.82); }
-  .ln path.xfer { fill: none; stroke-linecap: butt; }   /* 線区の引き継ぎ：細い実線（点線は「現存しない会社」だけに使う） */
+  .ln path.xfer { fill: none; stroke-linecap: butt; stroke-linejoin: round; }   /* 線区の引き継ぎ：細い実線（点線は「現存しない会社」だけに使う） */
   .ln path.vis.gone { stroke-dasharray: 7 4; stroke-linecap: butt; }   /* 今はない会社（廃業・合併で終わった線） */
 
   .ln .renmk { stroke-width: 1.4; fill: none; }
   #fig .ren { font-size: 10.5px; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
-  .ln .lead { fill: none; stroke-width: 1.2; opacity: .55; }
+  .ln .lead { fill: none; stroke-width: 1.2; opacity: .55; stroke-linejoin: round; }
+  #fig .first { font-size: 11px; font-weight: 700; fill: #fff; }   /* 起点の名札（路線記号）の社名 */
+  .ln .stub { fill: none; stroke-linecap: butt; }
+  .ln.dim rect.badge, .ln.dim .stub { opacity: .45; }
+  .ln.dim text.first { fill: #fff; font-weight: 700; }
+  .stops circle { fill: #fff; pointer-events: none; }   /* 停車の印 */
   #fig .halo { paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
   th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
   details.fold { margin-top: 56px; }

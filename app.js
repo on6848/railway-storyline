@@ -68,7 +68,7 @@ const smooth = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 // 調査結果に由来する URL は、http(s) のものだけをリンクにする
 const link = u => /^https?:\/\//.test(u) ? `<a href="${esc(u)}">${esc(u)}</a>` : esc(u);
-const INK = '#1F2933', SUB = '#5B6670', HI = '#FBE9C8', HI_INK = '#C9821A', BAND = '#DDE1E6';
+const INK = '#1F2933', SUB = '#5B6670', HI = '#FBE9C8', HI_INK = '#C9821A', BAND = '#DDE1E6', PF = '#333';   // PF：ホーム（セッション）の枠の色
 const spanX = (a, b) => [X(D(a)), b ? X(D(b) + (b.length > 4 ? 0 : 1)) : X(D(a))];   // 年のみの終了は年末まで
 const svg = document.getElementById('fig');
 // 名前の文字の色：線の色を使い、白地で読めるよう明るい色は暗くする（明度 L を 0.42 以下に抑える）
@@ -127,6 +127,8 @@ function layout(relKey, opt = {}) {
   const apart = l => !!(l.into || l.from) && fold.has(l.id) !== fold.has(l.into || l.from);   // 親と別のまとまりに描く線（親へ寄る曲線を描かない）
   const inRel = new Set(relS.flatMap(s => s.members.map(m => m.id)));
 
+  // 縦位置を法人別に合わせる方式（yalign.js が data-yalign.js に保存した並びと行の y）。既定の表示（独立の図・空いた行を詰める・枝分かれ・営業キロの太さ）のときだけ使う
+  const yal = indep && compactOn && branchOn && thick && !opt.order && !opt.noSaved && orderMethod === 'yalign' && typeof YALIGN !== 'undefined' && YALIGN[relKey] || null;
   let groups, order = null, finalOut = new Map();   // groups：[[見出し, 線の配列], ...]
   if (isBase) groups = GROUPS.map(([g, name]) => [name, BASE_ORDER.filter(l => l.g === g)]);
   else {
@@ -186,7 +188,7 @@ function layout(relKey, opt = {}) {
     const sameSet = o => o && o.length === heur.length && new Set(o).size === o.length && o.every(id => finalOf.has(id));
     // 保存した並びは、今のセッションの線と一致するものだけを使う（データを作り直した定義では、結合の並びが古いことがあるため、次の候補へ進む）
     // 折り畳んだ線を含む古い並びは、その線を除いて使う
-    const cands = (opt.order ? [opt.order] : [treeOrder, ...(opt.noSaved ? [] : [...(indep ? [(typeof COUPLED_INDEP !== 'undefined' && COUPLED_INDEP[orderMethod] || {})[relKey], (typeof ORDER_INDEP !== 'undefined' ? ORDER_INDEP : {})[relKey]] : [(typeof COUPLED !== 'undefined' && COUPLED[orderMethod] || {})[relKey], ORDER[relKey]])])]).map(o => o && o.filter(id => !fold.has(id)));
+    const cands = (opt.order ? [opt.order] : [yal && yal.order, treeOrder, ...(opt.noSaved ? [] : [...(indep ? [(typeof COUPLED_INDEP !== 'undefined' && COUPLED_INDEP[orderMethod] || {})[relKey], (typeof ORDER_INDEP !== 'undefined' ? ORDER_INDEP : {})[relKey]] : [(typeof COUPLED !== 'undefined' && COUPLED[orderMethod] || {})[relKey], ORDER[relKey]])])]).map(o => o && o.filter(id => !fold.has(id)));
     order = cands.find(sameSet) || heur;
     // 行：セッションに入る線を並べ、セッションに入らない子の線は、同じセッションのまとまりの外側の端に置く。
     // 親が束に入ったあとは間の行が空くため、子の分岐の曲線が横切る線が減る。
@@ -252,10 +254,10 @@ function layout(relKey, opt = {}) {
   }
   // 空いた行を詰める：終わった線の行を、後から始まる線に使い回す（StoryFlow などの配置と同じ考え方）。
   // 同じ時期に並ぶ線どうしの上下の順は変えない。順位（rankOf）・束の中の順・右端の社名の順は、詰める前の行 R で決める。
-  const R = new Map(Y);
+  const R = new Map(Y); let iv = null;
   if (compactOn) {
     // 線が行を占める x の範囲：線、始まりの社名、終わりの社名、改称の名前、属するセッションの期間（帯と名前）
-    const PADX = 16, iv = new Map(shown.map(l => {
+    const PADX = 16; iv = new Map(shown.map(l => {
       let a = l.x0 - (!l.from || indep || apart(l) ? 11 + textW(l.first || l.last || '') : 0), b = l.end ? l.x1 : Infinity;
       if (l.end && l.last && !l.ren && !l.nolast) a = Math.min(a, (l.labelAt ? X(l.labelAt) : l.x1 - 12) - textW(l.last));
       if (l.end && l.nolast && !l.ren && !(!l.from || indep || apart(l))) b = l.x1 + 11 + textW(l.first);   // 始まりに名前を出さない線（分かれてできた線）は、終わりに名前を出す
@@ -296,6 +298,19 @@ function layout(relKey, opt = {}) {
       }
       if (lines.length) y = bottom + GGAP;
     }
+    for (const s of sessions) if (s.slots.length) { s.anchorY = Y.get(s.anc); for (const m of s.slots) m.ty = s.anchorY + m.off * gap(); }
+  }
+  // 縦位置を法人別に合わせる：行の y を、渡された値（opt.y）か保存した値で置き換える。セッションに入る線は上下の順を保ったまま空いた行を挿み、
+  // セッションに入らない線（まっすぐな線）は法人別の図の社名の y に近い空きへ置く。交差の数が変わらないことは yalign.js が countCrossings で確かめて保存する。
+  // 値が 1 本でも欠ける場合（データを作り直したあとなど）は置き換えない。
+  const yv = !isBase && (opt.y || (yal && order && yal.order.join() === order.join() && yal.y)), main = isBase ? [] : [...groups[0][1], ...groups[1][1]];
+  const aligned = !!yv && main.length > 0 && main.every(l => yv[l.id] != null);
+  if (aligned) {
+    const fl = (groups[2] || [, []])[1], foldAt = fl.length > 0 && fl.every(l => yv[l.id] != null);   // 開いた折り畳みの線も、値があれば法人別の y の近くに置く
+    for (const l of foldAt ? [...main, ...fl] : main) { Y.set(l.id, yv[l.id]); R.set(l.id, yv[l.id]); }
+    y = Math.max(...main.map(l => Y.get(l.id)), ...(foldAt ? fl.map(l => Y.get(l.id)) : [])) + GGAP;
+    groupTop[1] = null;
+    if (groups[2]) { const d = y - groupTop[2]; groupTop[2] = y; if (fl.length && !foldAt) { for (const l of fl) Y.set(l.id, Y.get(l.id) + d); y = Math.max(...fl.map(l => Y.get(l.id))) + GGAP; } }
     for (const s of sessions) if (s.slots.length) { s.anchorY = Y.get(s.anc); for (const m of s.slots) m.ty = s.anchorY + m.off * gap(); }
   }
   // 線の y 座標
@@ -380,7 +395,7 @@ function layout(relKey, opt = {}) {
     for (const g of grs) g.its.forEach((it, i) => { geo.get(it.l.id).home = g.y + g.offs[i]; });
   }
   const AXIS_Y = y + 4;
-  return { relKey, rel, isBase, indep, opt, fold, apart, groups, groupTop, sessions, inRel, shown, geo, branches, order, finalOf: finalOut, situ, SITU_TOP, AXIS_Y, H: AXIS_Y + 44 };
+  return { relKey, rel, isBase, indep, opt, aligned, iv, fold, apart, groups, groupTop, sessions, inRel, shown, geo, branches, order, finalOf: finalOut, situ, SITU_TOP, AXIS_Y, H: AXIS_Y + 44 };
 }
 
 // 交差の数：整数の x ごとの y を比べ、2 本の線の上下が入れ替わった回数を数える
@@ -446,7 +461,7 @@ function optimize(relKey, budgetMs = 60000, cost = o => countCrossings(layout(re
   return { order, start, best, evals, ms: Math.round(performance.now() - t0) };
 }
 
-// ---- ビューの間の並びの結合（docs/RQ-multi-relation.md）---------------------------------
+// ---- ビューの間の並びの結合（storyline-alignment の docs/RQ-multi-relation.md（非公開））---------------------------------
 // 目的関数：Σ_r C_r(π_r) + λ Σ_{r<s} w_rs D(π_r, π_s)。C は交差の数、D は並び順の距離。
 // D：2つのビューに共通する線の組のうち、上下の順が逆になる組の割合（正規化した Kendall の τ 距離、0〜1）。
 // 折り畳んだ線（その図の最初のセッションより前に終わった線）は順位に入れないため、D は両方の図で折り畳まれていない線の組だけで数える。交差の数 C にも入れない。
@@ -521,26 +536,37 @@ function optimizeSF(relKey, maxIter = 20) {
 }
 
 // ---- 描画 ------------------------------------------------------------------
+// 路線図型の曲げ方（metro-storyline の timeline.html と同じ）：y が変わる区間を、水平 → 45° の面取り → 垂直 → 45° → 水平の折れ線に置き換える。
+// 点列（配置・交差の数・文字の検査が使う geo.ys）は変えず、描く形だけを変える。垂直の区間は、y が変わる区間の中央の x に置く。
+// ponytail: 同じ区間で同時に動く線の垂直の区間は同じ x に重なる（ずらす幅が CW=18 px の中に取れないため）。重なりが読みにくい場合は CW を広げて線ごとに x をずらす。
+const CH = 6;   // 面取りの大きさ（px）
+const cham = pts => {
+  const out = [pts[0]];
+  const push = p => { const n = out.length; if (n > 1 && Math.abs(out[n - 1][1] - p[1]) < 0.05 && Math.abs(out[n - 2][1] - p[1]) < 0.05) out[n - 1] = p; else out.push(p); };
+  for (let i = 0; i < pts.length - 1;) {
+    const a = pts[i], sg = Math.sign(pts[i + 1][1] - a[1]);
+    if (Math.abs(pts[i + 1][1] - a[1]) < 0.05) { push(pts[++i]); continue; }
+    let j = i + 1;
+    while (j < pts.length - 1 && (pts[j + 1][1] - pts[j][1]) * sg >= 0.05) j++;   // 同じ向きに y が変わり続ける区間
+    const b = pts[j], c = Math.min(CH, Math.abs(b[1] - a[1]) / 2, (b[0] - a[0]) / 2), xm = (a[0] + b[0]) / 2;
+    push([xm - c, a[1]]); out.push([xm, a[1] + sg * c], [xm, b[1] - sg * c], [xm + c, b[1]]); push(b);
+    i = j;
+  }
+  return out;
+};
+const dOf = pts => 'M' + cham(pts).map(p => `${+p[0].toFixed(1)} ${+p[1].toFixed(1)}`).join('L');
 const pathOf = (l, g, t = 1, g0 = null, step = 1) => {   // t：旧配置 g0 から新配置 g への補間の割合
   const mix = (a, b) => g0 ? b + (a - b) * (1 - t) : b;
-  const xs = [l.x0], ys = [mix(g0 && g0.ya, g.ya)];
-  for (let i = 0; i < g.ys.length; i += step) { xs.push(g.xi + i); ys.push(mix(g0 && g0.ys[i], g.ys[i])); }
-  xs.push(l.x1); ys.push(mix(g0 && g0.yb, g.yb));
-  // 前後の点と同じ高さの点を省く（水平な区間は端の 2 点のみ）。スマートフォンでも描画が重くならないようにするため。
-  let d = `M${xs[0].toFixed(1)} ${ys[0].toFixed(1)}`;
-  for (let i = 1; i < xs.length; i++) {
-    if (i < xs.length - 1 && Math.abs(ys[i] - ys[i - 1]) < 0.05 && Math.abs(ys[i + 1] - ys[i]) < 0.05) continue;
-    d += `L${+xs[i].toFixed(1)} ${ys[i].toFixed(1)}`;
-  }
-  return d;
+  const pts = [[l.x0, mix(g0 && g0.ya, g.ya)]];
+  for (let i = 0; i < g.ys.length; i += step) pts.push([g.xi + i, mix(g0 && g0.ys[i], g.ys[i])]);
+  pts.push([l.x1, mix(g0 && g0.yb, g.yb)]);
+  return dOf(pts);
 };
 // 線の一部の点列：pathTo は始点から x まで、pathFrom は x から終点まで
-const pathTo = (l, g, x) => { let d = `M${l.x0.toFixed(1)} ${g.ya.toFixed(1)}`; for (let i = 0; i < g.ys.length && g.xi + i <= x; i++) d += `L${g.xi + i} ${g.ys[i].toFixed(1)}`; return d; };
+const pathTo = (l, g, x) => { const pts = [[l.x0, g.ya]]; for (let i = 0; i < g.ys.length && g.xi + i <= x; i++) pts.push([g.xi + i, g.ys[i]]); return dOf(pts); };
 const pathFrom = (l, g, x) => { const i0 = Math.max(0, Math.ceil(x - g.xi)); if (i0 >= g.ys.length) return pathOf(l, g);
-  let d = `M${g.xi + i0} ${g.ys[i0].toFixed(1)}`, py = g.ys[i0];
-  for (let i = i0 + 1; i < g.ys.length; i++) { if (i < g.ys.length - 1 && Math.abs(g.ys[i] - py) < 0.05 && Math.abs(g.ys[i + 1] - g.ys[i]) < 0.05) continue; d += `L${g.xi + i} ${g.ys[i].toFixed(1)}`; py = g.ys[i]; }
-  return d + `L${l.x1.toFixed(1)} ${g.yb.toFixed(1)}`; };
-const leadOf = (l, ye, home) => `M${l.x1} ${ye}C${l.x1 + LEAD / 2} ${ye} ${LX - LEAD / 2} ${home} ${LX} ${home}`;
+  return dOf([...g.ys.slice(i0).map((y, i) => [g.xi + i0 + i, y]), [l.x1, g.yb]]); };
+const leadOf = (l, ye, home) => dOf([[l.x1, ye], [LX, home]]);
 
 function draw(L) {
   const { AXIS_Y, H, isBase } = L;
@@ -576,11 +602,11 @@ function draw(L) {
   out += `<text x="${XE + 20}" y="${AXIS_Y + 4}" fill="${INK}">年</text>`;
 
   // セッションの背景帯と名前（切り替えのときは、線が動いたあとに現れる）
-  let bands = '', names = '';
+  let bands = '', names = '', stops = '';
   // 名前を置いた範囲。線の始まりの社名は位置が決まっているため、改称の名前を探す前に全て登録しておく
   // （登録しないと、後で描く線の始まりの社名と、先に置いた改称の名前が重なる）。
   const free = l => !l.from || L.indep || L.apart(l);   // 始まりに社名を出す線（独立に作る図では、分かれてできた線も親から離れて始まる）
-  const placed = L.shown.filter(free).map(l => { const g = L.geo.get(l.id), w = textW(l.first || l.last || '') * 0.8; return [l.x0 - 11 - w, g.ya - 9, l.x0 - 9, g.ya + 8]; });
+  const placed = L.shown.filter(free).map(l => { const g = L.geo.get(l.id), w = textW(l.first || l.last || '') * 0.85 + 12; return [l.x0 - 5 - w, g.ya - 9, l.x0 - 5, g.ya + 8]; });   // 起点の名札の範囲
   // 名前の置き場所を探すときに調べる線を、y の区画（64px）ごとに引けるようにする（全ての線を毎回調べない。描画を速くするため）
   const BK = 64, bucket = [];
   for (const o of L.shown) { const og = L.geo.get(o.id); let lo = Math.min(og.ya, og.yb), hi = Math.max(og.ya, og.yb); for (const y of og.ys) { if (y < lo) lo = y; if (y > hi) hi = y; }
@@ -590,10 +616,19 @@ function draw(L) {
   for (const s of L.sessions) {
     if (!s.slots.length) continue;
     const P = (thick ? 9 : LW) / 2 + 5, tys = [...s.slots.map(m => m.ty), ...(s.legal ? [s.anchorY] : [])];
+    // ホーム（路線図型）：白地・濃い枠の角丸の四角を線の下に置く。所属ごとの四角を、枠の色で太く描いたあとに白で塗り重ね、合わせた形の外側だけに枠を残す
+    const rs = [];
     for (const m of s.slots) {
-      const y0 = (s.legal ? Math.min(s.anchorY, m.ty) : m.ty) - P, y1 = (s.legal ? Math.max(s.anchorY, m.ty) : m.ty) + P;
-      bands += `<rect x="${m.xa}" y="${y0}" width="${Math.max(0, Math.min(m.x1, XE) - m.xa)}" height="${y1 - y0}" rx="${s.legal ? 8 : 5}" fill="${BAND}"/>`;
+      const y0 = (s.legal ? Math.min(s.anchorY, m.ty) : m.ty) - P, y1 = (s.legal ? Math.max(s.anchorY, m.ty) : m.ty) + P, x1 = Math.min(m.x1, XE);
+      rs.push(`x="${m.xa}" y="${y0}" width="${Math.max(0, x1 - m.xa)}" height="${y1 - y0}" rx="${s.legal ? 8 : 5}"`);
+      // 停車の印：所属の期間の中央で、線の上に白い小さな丸を置く（線または枝がその位置を通るときだけ）
+      for (const [id, ty, xa, xb] of [[m.id, m.ty, m.xa, x1], ...(s.legal && m === s.slots[0] ? [[s.anc, s.anchorY, Math.min(...s.slots.map(q => q.xa)), Math.max(...s.slots.map(q => Math.min(q.x1, XE)))]] : [])]) {
+        const g = L.geo.get(id), x = Math.round((xa + xb) / 2); if (!g || xb - xa < 8) continue;
+        const on = o => Math.abs(o.ys[x - o.xi] - ty) < 0.5;
+        if (on(g) || L.branches.some(b => b.id === id && on(b))) stops += `<circle cx="${x}" cy="${ty}" r="${Math.min(2.2, widthOf(byId[id]) / 2 - 0.6)}"/>`;
+      }
     }
+    bands += rs.map(r => `<rect ${r} fill="${PF}" stroke="${PF}" stroke-width="3"/>`).join('') + rs.map(r => `<rect ${r} fill="#fff"/>`).join('');
     if (!s.legal && L.rel.tree) for (const m of s.slots) {   // 入れ子の帯：直接の親と子を、内側の濃い帯で囲む
       const par = s.slots.find(q => q.id === L.rel.tree[m.id]);
       if (!par) continue;
@@ -620,6 +655,8 @@ function draw(L) {
   let heads = '';
   L.groups.forEach(([name, lines], i) => {
     if (i === 2 && !isBase) heads += `<text class="lab grp foldbtn" x="0" y="${L.groupTop[i] - 30}" fill="${INK}" role="button" tabindex="0" aria-expanded="${foldOpen}">${foldOpen ? '▾' : '▸'} ${esc(name)}（${L.fold.size}社）</text>`;
+    else if (L.aligned && i === 1) return;
+    else if (L.aligned && i === 0 && L.groups[1][1].length) heads += `<text class="lab grp" x="0" y="${L.groupTop[0] - 30}" fill="${INK}">セッションに入る会社（${lines.filter(l => !l.end).length}社）と、入らない会社（薄い線、${L.groups[1][1].filter(l => !l.end).length}社）</text>`;
     else if (lines.length) heads += `<text class="lab grp" x="0" y="${L.groupTop[i] - 30}" fill="${INK}">${esc(name)}${isBase ? '' : `（${lines.filter(l => !l.end && (i === 0) === L.inRel.has(l.id)).length}社）`}</text>`;
   });
   if (isBase) for (const [g, yr, t, dy = 0] of NOTES) heads += `<text class="lab note" x="${X(yr)}" y="${L.groupTop[GROUPS.findIndex(x => x[0] === g)] - 30 + dy}" text-anchor="middle" fill="${INK}">${esc(t)}</text>`;
@@ -640,13 +677,16 @@ function draw(L) {
     out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis${l.end ? ' gone' : ''}" d="${transfer ? pathFrom(l, g, l.x0 + CW) : d}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"/>`
          + (transfer ? `<path class="xfer" d="${pathTo(l, g, l.x0 + CW)}" stroke="${l.c}" style="stroke-width:1.5"/>` : '')
          + `<path class="hit" d="${d}"/>`
-         + L.branches.filter(b => b.id === l.id).map(b => { const bd = 'M' + b.ys.map((y, i) => `${b.xi + i} ${y.toFixed(1)}`).join('L');
+         + L.branches.filter(b => b.id === l.id).map(b => { const bd = dOf(b.ys.map((y, i) => [b.xi + i, y]));
              return `<path class="br fade" d="${bd}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"/><path class="hit" d="${bd}"/>`; }).join('');
     // 出来事の点：分岐（線区の引き継ぎ・分割）で始まる線の始点と、合併・廃止で終わる線の終点。押すと出来事の文と出典を出す
     if (l.from) evs += `<circle class="ev" data-id="${esc(l.id)}" data-k="s" cx="${l.x0}" cy="${g.ya}" r="3.6" stroke="${l.c}"/>`;
     if (l.end) evs += `<circle class="ev" data-id="${esc(l.id)}" data-k="e" cx="${l.x1}" cy="${g.yb}" r="3.6" stroke="${l.c}"/>`;
-    if (free(l)) out += `<circle cx="${l.x0}" cy="${g.ya}" r="4.6" fill="#fff" stroke="${l.c}" stroke-width="2.6"/>`
-                      + `<text class="lab first" x="${l.x0 - 11}" y="${g.ya + 4}" text-anchor="end" fill="${labelColor(l)}">${esc(l.first || l.last || '')}</text>`;
+    // 起点の名札（路線記号）：線の始まりに、線の色の角丸の四角を置き、社名を白抜きで書く（白い字が読めるよう、明るい色は labelColor で暗くする）
+    if (free(l)) { const nm = l.first || l.last || '', bw = textW(nm) * 0.85 + 12;   // 社名の右端は線の始まりの 11 px 左（名札にする前と同じ位置）に置き、名札と線の間は短い線でつなぐ
+      out += `<path class="stub" d="M${l.x0 - 6} ${g.ya}H${l.x0}" stroke="${l.c}" style="stroke-width:${Math.min(widthOf(l), 4.5)}"/>`
+           + `<rect class="badge" x="${l.x0 - 5 - bw}" y="${g.ya - 7}" width="${bw}" height="14" rx="7" fill="${labelColor(l)}"/>`
+           + `<text class="lab first" x="${l.x0 - 11}" y="${g.ya + 4}" text-anchor="end">${esc(nm)}</text>`; }
     for (const [dt, nm] of l.ren || []) {   // 改称：線の上に短い縦線と、改称後の社名を出す（名前は、ほかの線と文字に重ならない位置に置く）
       const x = X(D(dt)); if (x <= l.x0 || x >= l.x1) continue;
       const i = Math.min(g.ys.length - 1, Math.max(0, Math.round(x - g.xi))), y = g.ys[i] ?? g.ya;
@@ -670,7 +710,7 @@ function draw(L) {
     else if (l.end && l.nolast && !l.ren && !free(l)) out += `<text class="lab last" x="${l.x1 + 11}" y="${g.yb + 4}" fill="${labelColor(l)}">${esc(l.first)}</text>`;   // 親から分かれて始まり、名前を始まりに出さない線は、終点の右に名前を出す
     out += '</g>';
   }
-  svg.innerHTML = out + `<g class="fade">${names}</g><g class="evs">${evs}</g>`;
+  svg.innerHTML = out + `<g class="fade stops">${stops}</g><g class="fade">${names}</g><g class="evs">${evs}</g>`;
 }
 
 // 切り替え：線を旧配置から新配置へ連続的に動かす。背景帯・名前・見出しは、線が動いたあとに現れる。
@@ -688,7 +728,7 @@ function show(relKey, opt = {}) {
     const els = [...svg.querySelectorAll('.ln')].map(el => {
       const l = byId[el.dataset.id], g = L.geo.get(l.id), g0 = old.geo.get(l.id);
       if (!g0) { el.classList.add('enter'); return null; }
-      return { l, g, g0, vis: el.querySelector('.vis'), hit: el.querySelector('.hit'), c: el.querySelector('circle'), first: el.querySelector('.first'),
+      return { l, g, g0, vis: el.querySelector('.vis'), hit: el.querySelector('.hit'), c: el.querySelector('.badge'), stub: el.querySelector('.stub'), first: el.querySelector('.first'),
                lead: el.querySelector('.lead'), img: el.querySelector('image'), now: el.querySelector('.now'), last: el.querySelector('.last') };
     }).filter(Boolean);
     svg.classList.add('moving');
@@ -701,7 +741,7 @@ function show(relKey, opt = {}) {
         const d = pathOf(e.l, e.g, t, e.g0, done ? 1 : 3), ya = mix(e.g0.ya, e.g.ya), yb = mix(e.g0.yb, e.g.yb), home = mix(e.g0.home, e.g.home);
         e.vis.setAttribute('d', d);
         if (done) e.hit.setAttribute('d', d);
-        if (e.c) { e.c.setAttribute('cy', ya); e.first.setAttribute('y', ya + 4); }
+        if (e.c) { e.c.setAttribute('y', ya - 7); e.stub.setAttribute('d', `M${e.l.x0 - 6} ${ya}H${e.l.x0}`); e.first.setAttribute('y', ya + 4); }
         if (e.lead) { e.lead.setAttribute('d', leadOf(e.l, yb, home)); e.now.setAttribute('y', home + 4.5); if (e.img) e.img.setAttribute('y', home - 11); }
         if (e.last) e.last.setAttribute('y', yb - 9);
       }
@@ -755,7 +795,7 @@ function fillCrossings(keys) {
 
 // ---- 操作：切り替え・検索・強調・説明の表示 -----------------------------------
 $('tabs').innerHTML = Object.entries(RELS).map(([k, r]) => `<button type="button" data-rel="${k}" title="${esc(r.desc)}">${esc(r.short)}</button>`).join('');
-// 並びの方式：ビューの間で並びを近づけるかどうか（coupled.js の結果。docs/RQ-multi-relation.md）
+// 並びの方式：ビューの間で並びを近づけるかどうか（coupled.js の結果。storyline-alignment の docs/RQ-multi-relation.md（非公開））
 let orderMethod = 'none';
 $('omethod').onchange = () => { orderMethod = $('omethod').value; if (mode === 'story') show(relNow, { still: true }); };
 let relNow = RELS[location.hash.slice(1)] ? location.hash.slice(1) : 'base';
@@ -923,7 +963,7 @@ function resample(pts, n = NM) {   // 折れ線を、長さが等しい n−1 �
   }
   return out;
 }
-function storyPts(L, l) { const g = L.geo.get(l.id); return [[l.x0, g.ya], ...g.ys.map((y, i) => [g.xi + i, y]), [l.x1, g.yb]]; }
+function storyPts(L, l) { const g = L.geo.get(l.id); return cham([[l.x0, g.ya], ...g.ys.map((y, i) => [g.xi + i, y]), [l.x1, g.yb]]); }
 // toMap が true なら Storyline → 路線図、false なら逆向き。after は変形の終了時に呼ぶ。
 function morphLines(L, toMap, vbStory, vbMap, after) {
   const NS = 'http://www.w3.org/2000/svg', g = document.createElementNS(NS, 'g');
@@ -1022,11 +1062,11 @@ function drawHueWheel() {
 // 凡例：記号の見本＋短い名前
 const sw = (body, w = 46) => `<svg width="${w}" height="22" viewBox="0 0 ${w} 22" fill="none" stroke="${SUB}" stroke-width="3" stroke-linecap="round">${body}</svg>`;
 $('legend').innerHTML = [
-  [sw(`<path d="M8 11H44"/><circle cx="7" cy="11" r="4.2" fill="#fff" stroke-width="2.4"/>`), '設立'],
-  [sw('<path d="M2 16H44M2 5H20C30 5 30 16 40 16"/>'), '吸収'],
-  [sw(`<rect x="9" y="1" width="28" height="20" rx="7" fill="${BAND}" stroke="none"/><path d="M2 3C7 3 7 8 12 8H34C39 8 39 3 44 3M2 14H44"/>`), 'セッションに属する期間'],
-  [sw('<path d="M2 11H18C28 11 28 4 44 4M18 11C28 11 28 18 44 18"/>'), '分割（元の会社はその日に消滅）'],
-  [sw('<path d="M2 15H44"/><path d="M14 15C24 15 24 5 34 5" stroke-width="1.5"/><path d="M34 5H44"/>'), '線区の引き継ぎ（元の会社は存続）'],
+  [sw(`<path d="M22 11H44"/><rect x="2" y="4" width="20" height="14" rx="7" fill="${SUB}" stroke="none"/>`), '設立（名札）'],
+  [sw('<path d="M2 16H44M2 5H26L30 9V12L34 16" stroke-linejoin="round"/>'), '吸収'],
+  [sw(`<rect x="9" y="1.5" width="28" height="19" rx="6" fill="#fff" stroke="${PF}" stroke-width="1.5"/><path d="M2 3H7L12 8H34L39 3H44M2 14H44" stroke-linejoin="round"/><circle cx="23" cy="8" r="1" fill="#fff" stroke="none"/><circle cx="23" cy="14" r="1" fill="#fff" stroke="none"/>`), 'セッションに属する期間（白丸＝停車の印）'],
+  [sw('<path d="M2 11H20L27 4H44M20 11L27 18H44" stroke-linejoin="round"/>'), '分割（元の会社はその日に消滅）'],
+  [sw('<path d="M2 15H44"/><path d="M14 15H20L22 13V7L24 5H34" stroke-width="1.5" stroke-linejoin="round"/><path d="M34 5H44"/>'), '線区の引き継ぎ（元の会社は存続）'],
   [sw(TIERS.map((t, i) => `<path d="M${2 + i * 11} 11h8" stroke-width="${t[1]}" stroke-linecap="butt"/>`).join('')), '線の太さ＝営業キロ（' + TIERS.map(t => t[2]).join('／') + '）'],
   [sw(`<path d="M2 11H44" stroke="${OLD}" stroke-dasharray="7 4" stroke-linecap="butt"/>`), '現存しない会社'],
   [sw(`<path d="M2 11H44" stroke="${PLAIN}"/>`), '色が未確認の会社'],
