@@ -2,6 +2,14 @@
 
 日本の全鉄軌道事業者と前身の会社の合併・分割を、1枚の Storyline 可視化で描いたウェブページである。
 
+**公開ページとリンク**
+
+<!-- readme-links:start -->
+- 公開サイト：[文豪19人の関係の Storyline](https://on6848.github.io/railway-storyline/bungo/)
+- サイト：[https://on6848.github.io/railway-storyline/](https://on6848.github.io/railway-storyline/)
+- スライド：[slides](https://on6848.github.io/railway-storyline/slides/)
+<!-- readme-links:end -->
+
 ![トップページの画面](og.png)
 
 ## 概要
@@ -21,12 +29,6 @@
 | Python | 調査結果から `data*.js` を生成（生成スクリプトはこのリポジトリに含まない） |
 | GitHub Pages | 公開 |
 | 国土数値情報（鉄道データ）、鉄道統計年報 | 路線図の座標、線の太さ（営業キロ） |
-
-## リンク
-
-<!-- readme-links:start -->
-- 公開サイト：[文豪19人の関係の Storyline](https://on6848.github.io/railway-storyline/bungo/)
-<!-- readme-links:end -->
 
 公開ページ：https://on6848.github.io/railway-storyline/
 
