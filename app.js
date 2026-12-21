@@ -258,6 +258,7 @@ function layout(relKey, opt = {}) {
     const PADX = 16, iv = new Map(shown.map(l => {
       let a = l.x0 - (!l.from || indep || apart(l) ? 11 + textW(l.first || l.last || '') : 0), b = l.end ? l.x1 : Infinity;
       if (l.end && l.last && !l.ren && !l.nolast) a = Math.min(a, (l.labelAt ? X(l.labelAt) : l.x1 - 12) - textW(l.last));
+      if (l.end && l.nolast && !l.ren && !(!l.from || indep || apart(l))) b = l.x1 + 11 + textW(l.first);   // 始まりに名前を出さない線（分かれてできた線）は、終わりに名前を出す
       for (const [dt, nm] of l.ren || []) { const x = X(D(dt)), w = textW(nm) + 4; a = Math.min(a, x - w - 2); b = Math.max(b, x + 62 + w); }
       return [l.id, [a, b]];
     }));
@@ -666,6 +667,7 @@ function draw(L) {
                      + (l.logo ? `<image href="logos/${esc(l.logo)}.svg" x="${LX + 6}" y="${g.home - 11}" width="72" height="22" preserveAspectRatio="xMinYMid meet"/>` : '')
                      + `<text class="lab now" x="${LX + (l.logo ? 86 : 6)}" y="${g.home + 4.5}" fill="${labelColor(l)}">${esc(l.last)}</text>`;
     else if (l.last && !l.ren && !l.nolast) out += `<text class="lab last" x="${l.labelAt ? X(l.labelAt) : l.x1 - 12}" y="${g.yb - 9}" text-anchor="end" fill="${INK}">${esc(l.last)}</text>`;
+    else if (l.end && l.nolast && !l.ren && !free(l)) out += `<text class="lab last" x="${l.x1 + 11}" y="${g.yb + 4}" fill="${labelColor(l)}">${esc(l.first)}</text>`;   // 親から分かれて始まり、名前を始まりに出さない線は、終点の右に名前を出す
     out += '</g>';
   }
   svg.innerHTML = out + `<g class="fade">${names}</g><g class="evs">${evs}</g>`;
