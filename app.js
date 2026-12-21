@@ -634,11 +634,11 @@ function draw(L) {
   // 線・設立の印・社名・ロゴ。セッションに入らない線は薄くする（「法人別」以外）。
   for (const l of L.shown) {
     const g = L.geo.get(l.id), d = pathOf(l, g), dim = !isBase && !L.inRel.has(l.id);
-    // 分かれ方の区別：親の線がそのあとも続く場合は「線区の引き継ぎ」とし、分かれる曲線を点線にする。
+    // 分かれ方の区別：親の線がそのあとも続く場合は「線区の引き継ぎ」とし、分かれる曲線を細い実線（1.5 px）にする。点線は「現存しない会社」だけに使う（利用者の指示、2026-12-21）。
     // 親の線がその日に終わる場合（国鉄の分割）は「分割」とし、実線のままにする。
     const par = !L.indep && !L.apart(l) && l.from && byId[l.from], transfer = par && (!par.end || D(par.end) > D(l.start) + 1e-6);
     out += `<g class="ln${dim ? ' dim' : ''}" data-id="${esc(l.id)}"><path class="vis${l.end ? ' gone' : ''}" d="${transfer ? pathFrom(l, g, l.x0 + CW) : d}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"/>`
-         + (transfer ? `<path class="xfer" d="${pathTo(l, g, l.x0 + CW)}" stroke="${l.c}" style="stroke-width:${Math.max(2, widthOf(l) - 1)}"/>` : '')
+         + (transfer ? `<path class="xfer" d="${pathTo(l, g, l.x0 + CW)}" stroke="${l.c}" style="stroke-width:1.5"/>` : '')
          + `<path class="hit" d="${d}"/>`
          + L.branches.filter(b => b.id === l.id).map(b => { const bd = 'M' + b.ys.map((y, i) => `${b.xi + i} ${y.toFixed(1)}`).join('L');
              return `<path class="br fade" d="${bd}" stroke="${l.c}" style="stroke-width:${widthOf(l)}"/><path class="hit" d="${bd}"/>`; }).join('');
@@ -1026,7 +1026,7 @@ $('legend').innerHTML = [
   [sw('<path d="M2 16H44M2 5H20C30 5 30 16 40 16"/>'), '吸収'],
   [sw(`<rect x="9" y="1" width="28" height="20" rx="7" fill="${BAND}" stroke="none"/><path d="M2 3C7 3 7 8 12 8H34C39 8 39 3 44 3M2 14H44"/>`), 'セッションに属する期間'],
   [sw('<path d="M2 11H18C28 11 28 4 44 4M18 11C28 11 28 18 44 18"/>'), '分割（元の会社はその日に消滅）'],
-  [sw('<path d="M2 15H44"/><path d="M14 15C24 15 24 5 34 5" stroke-dasharray="3 3"/><path d="M34 5H44"/>'), '線区の引き継ぎ（元の会社は存続）'],
+  [sw('<path d="M2 15H44"/><path d="M14 15C24 15 24 5 34 5" stroke-width="1.5"/><path d="M34 5H44"/>'), '線区の引き継ぎ（元の会社は存続）'],
   [sw(TIERS.map((t, i) => `<path d="M${2 + i * 11} 11h8" stroke-width="${t[1]}" stroke-linecap="butt"/>`).join('')), '線の太さ＝営業キロ（' + TIERS.map(t => t[2]).join('／') + '）'],
   [sw(`<path d="M2 11H44" stroke="${OLD}" stroke-dasharray="7 4" stroke-linecap="butt"/>`), '現存しない会社'],
   [sw(`<path d="M2 11H44" stroke="${PLAIN}"/>`), '色が未確認の会社'],
