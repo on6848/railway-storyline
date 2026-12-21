@@ -2,6 +2,12 @@
 
 ![画面](og.png)
 
+## リンク
+
+<!-- readme-links:start -->
+- 公開サイト：[文豪19人の関係の Storyline](https://on6848.github.io/railway-storyline/bungo/)
+<!-- readme-links:end -->
+
 日本の全鉄軌道事業者（国土交通省「鉄軌道事業者一覧」2026年4月1日現在の216事業者）の合併・分割を、Storyline 可視化で描いた図である。
 
 公開ページ：https://on6848.github.io/railway-storyline/
