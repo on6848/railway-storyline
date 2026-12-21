@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文豪19人の関係：セッションの定義を切り替える Storyline 可視化</title>
+<meta property="og:type" content="website">
+<meta property="og:title" content="日本の鉄道会社の合併と分割：Storyline 可視化">
+<meta property="og:url" content="https://on6848.github.io/railway-storyline/">
+<meta property="og:image" content="https://on6848.github.io/railway-storyline/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+  body { margin: 0 auto; padding: 40px 28px 80px; max-width: 1400px; background: #fff; color: #1F2933;
+         font-family: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif; line-height: 1.75; word-break: keep-all; }
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+  header svg { width: 40px; height: 40px; stroke: #1F2933; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  h1 { font-size: 30px; font-weight: 800; letter-spacing: .02em; margin: 0; }
+  h2 { font-size: 18px; margin: 72px 0 12px; display: flex; align-items: center; gap: 8px; }
+  h2 svg { width: 20px; height: 20px; stroke: #1F2933; fill: none; stroke-width: 1.8; }
+  p { margin: 0 0 10px; max-width: 60em; }
+  .lead { font-size: 17px; font-weight: 700; }
+  figure { margin: 16px 0 0; overflow-x: auto; }
+  figcaption, caption { font-size: 13px; text-align: center; margin: 10px 0; }
+  #fig { min-width: 1100px; width: 100%; height: auto; display: block; }
+  #fig text { font-size: 12.5px; }
+  #fig .era { font-size: 12px; letter-spacing: .3em; }
+  #fig .yr { font-size: 12px; font-variant-numeric: tabular-nums; }
+  #fig .situ { font-size: 12.5px; }
+  #fig .grp { font-size: 15px; font-weight: 800; letter-spacing: .04em; }
+  #fig .note { font-size: 13px; font-weight: 700; }
+  #fig .now { font-size: 13px; font-weight: 700; }
+  #fig .band { font-size: 12px; font-weight: 700; }
+  .ln path.vis, .ln path.hit { fill: none; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+  .ln path.hit { stroke: transparent; stroke-width: 14; }
+  .bar { position: sticky; top: 0; z-index: 5; margin: 24px -28px 0; padding: 10px 28px; background: rgba(255,255,255,.94); backdrop-filter: blur(6px); border-bottom: 1px solid #E4E7EA; }
+  .bar .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 14px; }
+  .bar .sub { margin-top: 6px; font-size: 13px; color: #5B6670; }
+  .bar .lbl { font-weight: 700; }
+  #tabs { display: inline-flex; border: 1px solid #8A939C; border-radius: 8px; overflow: hidden; }
+  #tabs button { font: inherit; padding: 5px 14px; border: 0; border-left: 1px solid #8A939C; background: #fff; color: #1F2933; cursor: pointer; transition: background .15s; }
+  #tabs button:first-child { border-left: 0; }
+  #tabs button:hover { background: #F0F2F4; }
+  #tabs button[aria-pressed="true"] { background: #1F2933; color: #fff; font-weight: 700; }
+  #tabs button:focus-visible, #find:focus-visible { outline: 2px solid #1F4E79; outline-offset: 2px; }
+  #mapbtn { font: inherit; padding: 5px 14px; border: 1px solid #1F4E79; border-radius: 8px; background: #fff; color: #1F4E79; font-weight: 700; cursor: pointer; }
+  #mapbtn[aria-pressed="true"] { background: #1F4E79; color: #fff; }
+  .seg { display: inline-flex; border: 1px solid #8A939C; border-radius: 8px; overflow: hidden; }
+  .seg[hidden] { display: none; }
+  .seg button { font: inherit; font-size: 13px; padding: 4px 10px; border: 0; border-left: 1px solid #8A939C; background: #fff; cursor: pointer; }
+  .seg button:first-child { border-left: 0; }
+  .seg button[aria-pressed="true"] { background: #37424D; color: #fff; }
+  .ln.mp path.vis { stroke-width: 1.8; vector-effect: non-scaling-stroke; }
+  .ln.mp path.hit { stroke-width: 12; vector-effect: non-scaling-stroke; }
+  #fig.hl .ln.mp.self path.vis { stroke-width: 4; }
+  #stat { margin-left: auto; font-variant-numeric: tabular-nums; }
+  #reldesc { flex: 1 1 280px; }
+  .search { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #8A939C; border-radius: 8px; padding: 3px 8px; background: #fff; }
+  .search svg { width: 15px; height: 15px; stroke: #5B6670; fill: none; stroke-width: 2; }
+  #find { font: inherit; border: 0; outline: 0; width: 11em; background: transparent; }
+  #find.miss { color: #B42318; }
+  #hue { margin: 12px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
+  #hue[hidden] { display: none; }
+  #hue .note-p { max-width: 24em; }
+  .hdot { cursor: pointer; }
+  #tip { position: fixed; z-index: 9; max-width: 340px; padding: 8px 10px; background: #fff; border: 1px solid #8A939C; border-radius: 8px; font-size: 13px; line-height: 1.5; pointer-events: none; }
+  #tip .s { color: #5B6670; }
+  .evs circle { fill: #fff; stroke-width: 2; cursor: pointer; transition: opacity .3s; }
+  .evs circle:hover { r: 5.5; }
+  svg.moving .evs { opacity: 0; }
+  #pop { position: fixed; z-index: 10; max-width: 320px; padding: 10px 30px 10px 12px; background: #fff; border: 1px solid #8A939C; border-radius: 8px; font-size: 13px; line-height: 1.55; box-shadow: 0 4px 14px rgba(0,0,0,.12); }
+  #pop .dt { font-weight: 700; } #pop .rf { margin-top: 4px; color: #5B6670; font-size: 12px; } #pop .rf a { color: #1F4E79; }
+  #pop .x { position: absolute; top: 4px; right: 6px; border: 0; background: none; font-size: 18px; cursor: pointer; color: #5B6670; }
+  #tip .d { margin-top: 2px; }
+  .ln { transition: opacity .2s; cursor: pointer; }
+  #fig.hl .ln:not(.on) { opacity: .12; }
+  #fig.hl .ln.on.far { opacity: .38; }
+  #fig.hl .ln.self path.vis { filter: brightness(.82); }
+  #fig.hl .ln.self text { font-weight: 700; }
+  #fig .fade { animation: fadein .5s ease both; }
+  #fig.moving .fade { animation: fadein .45s .75s ease both; }
+  #fig .ln.enter { animation: fadein .5s .5s ease both; }
+  @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #fig .fade, #fig .ln.enter { animation: none; } }
+  .ln.dim path.vis, .ln.dim circle, .ln.dim .lead { opacity: .28; }
+  .ln.dim text { fill: #8A939C; font-weight: 400; }
+  .ln path.br { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .ln.dim path.br { opacity: .28; }
+  #fig.hl .ln.self path.br { filter: brightness(.82); }
+  .ln path.xfer { fill: none; stroke-dasharray: 3 3; stroke-linecap: butt; }
+
+  .ln .renmk { stroke-width: 1.4; fill: none; }
+  #fig .ren { font-size: 10.5px; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+  .ln .lead { fill: none; stroke-width: 1.2; opacity: .55; }
+  #fig .halo { paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+  th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  details.fold { margin-top: 56px; }
+  details.fold > summary { list-style: none; cursor: pointer; }
+  details.fold > summary::-webkit-details-marker { display: none; }
+  details.fold > summary h2.sum { margin: 0 0 12px; }
+  details.fold > summary h2.sum::after { content: '開く'; margin-left: 10px; font-size: 12px; font-weight: 400; color: #1F4E79; border: 1px solid #8A939C; border-radius: 6px; padding: 1px 8px; }
+  details.fold[open] > summary h2.sum::after { content: '閉じる'; }
+  ul.refs { font-size: 13px; padding-left: 0; list-style: none; word-break: break-all; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 28px; font-size: 13px; margin-top: 10px; color: #1F2933; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .note-p { font-size: 13px; color: #5B6670; }
+  table { border-collapse: collapse; font-size: 13px; margin: 0 auto; }
+  @media (max-width: 900px) { table { display: block; max-width: 100%; overflow-x: auto; } h1 { font-size: 22px; } #tabs { display: flex; flex-wrap: wrap; } #tabs button { flex: 1 1 auto; } }
+  th, td { padding: 2px 20px 2px 0; text-align: left; vertical-align: top; }
+  th { border-bottom: 1px solid #8A939C; }
+  td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td:last-child { white-space: nowrap; }
+  .unv { color: #B42318; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; }
+  .warn { width: 15px; height: 15px; stroke: #B42318; fill: none; stroke-width: 2; }
+  ol.refs { font-size: 13px; padding-left: 0; list-style: none; word-break: break-all; }
+  #mapbtn, label:has(#thick), label:has(#indep), label:has(#omethod) { display: none; }
+</style>
+
+<header>
+  <svg viewBox="0 0 40 40"><rect x="9" y="4" width="22" height="26" rx="5"/><path d="M9 18h22M14 11h12M13 36l4-6M27 36l-4-6"/><circle cx="15" cy="24" r="1.4"/><circle cx="25" cy="24" r="1.4"/></svg>
+  <h1>文豪19人の関係</h1>
+</header>
+<p class="lead">同じ19人でも、セッションの定義（居住地・結社・師弟・交流・学校・思潮・雑誌）を切り替えると、束になる線の組が変わる。</p>
+<p>図1は、1本の線を1人の文豪（生年から没年まで）、横軸を年、線どうしの近さを「同じセッション（集まり）に属する期間」に割り当てた Storyline 可視化である。対象は坪内逍遥から三島由紀夫までの<span id="nline"></span>人である。図の上のボタンでセッションの定義を切り替える。描画のプログラムは、鉄道会社の Storyline 可視化と同じものを使用している。C・F・G の3つの定義では、出来事・作品の発表を、その年の1年間の所属として描いている。</p>
+
+<div class="bar">
+  <div class="row">
+    <span class="lbl">セッションの定義</span>
+    <div id="tabs" role="group" aria-label="セッションの定義"></div>
+    <button type="button" id="mapbtn" aria-pressed="false">路線図（現在）</button>
+    <span id="views" class="seg" role="group" aria-label="地図の範囲" hidden></span>
+    <span id="stat"></span>
+  </div>
+  <div class="row sub">
+    <span id="reldesc"></span>
+    <label><input type="checkbox" id="thick" checked> 線の太さを営業キロにする</label>
+    <label title="1社が同じ時刻に複数のセッションに属するとき、線を枝に分けて各セッションに入れる（Di Giacomo et al. 2020）"><input type="checkbox" id="branch" checked> 枝分かれ</label>
+    <label title="法人別の構造（合併していた期間の束、親子の線を隣に置く並び、吸収・分割で親の線へ寄る曲線、法人別の並び）を使わず、選んだ定義の関係だけで図を作る"><input type="checkbox" id="indep" checked> 法人別を使わずに作る</label>
+    <label title="図を切り替えたときに同じ会社を追いやすくするため、図どうしの行の順を近づける方式">並びの方式
+      <select id="omethod">
+        <option value="none">図ごとに交差を最小化</option>
+        <option value="star">法人別に近づける</option>
+        <option value="all">全ての図どうしで近づける</option>
+        <option value="seq">隣のタブどうしで近づける</option>
+        <option value="subset">法人別・直通・IC の3図で近づける</option>
+      </select></label>
+    <label id="hidewrap" hidden><input type="checkbox" id="hide"> セッションに入らない人物を隠す</label>
+    <label class="search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg><input id="find" list="names" placeholder="人物名で探す" autocomplete="off"></label>
+    <datalist id="names"></datalist>
+  </div>
+</div>
+<div id="tip" hidden></div>
+<div id="pop" role="dialog" hidden></div>
+<div id="hue" hidden></div>
+<figure>
+  <p id="loading" class="note-p">図を描いています…</p>
+  <svg id="fig" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div class="legend" id="legend"></div>
+  <figcaption>図1　文豪19人の Storyline 可視化（1859〜1970年）。</figcaption>
+</figure>
+<p class="note-p unvp" id="nodate"></p>
+<p class="note-p">※ 線の色は、人物を区別するための色である（生年の順に色相を割り当てた）。色に意味はない。</p>
+
+<h2><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>セッションの定義の比較</h2>
+<p>表3は、セッションの定義ごとに、線がどの程度集まり、どの程度入れ替わるかを比べた表である。母数は図の全ての線（<span id="nline2"></span>本）である。交差の数は、その定義で図を描いたときに、2本の線の上下が入れ替わった回数である。「発見的な並び」は、同じセッションの線を隣に置き、加入が早い線を中心に置く規則による並びである。「探索後の並び」は、発見的な並びを初期値に、交差の数が減る入れ替えを繰り返した並びである。</p>
+<table>
+  <caption>表3　セッションの定義ごとの指標</caption>
+  <thead><tr><th>セッションの定義</th><th class="num">セッションの数</th><th class="num">1度でもセッションに入る線の割合</th><th class="num">途中から加入した件数</th><th class="num">離脱した件数</th><th class="num">同時に属する線の最大の数</th><th class="num">セッションに入らない線の割合</th><th class="num">交差の数（発見的な並び）</th><th class="num">交差の数（探索後の並び）</th></tr></thead>
+  <tbody id="metrics"></tbody>
+</table>
+
+<details class="fold"><summary><h2 class="sum"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16"/><path d="M3 9h18M9 4v16"/></svg>出来事の一覧（表1・表2、出典つき）</h2></summary>
+<table>
+  <caption>表1　図1に描いた出来事と出典</caption>
+  <thead><tr><th>年月日</th><th>出来事</th><th>出典</th></tr></thead>
+  <tbody id="events"></tbody>
+</table>
+<table style="margin-top:40px">
+  <caption>表2　図1の「日本の情勢」の段に描いた項目と出典</caption>
+  <thead><tr><th>年月日・期間</th><th>情勢</th><th>出典</th></tr></thead>
+  <tbody id="situ"></tbody>
+</table>
+</details>
+
+<details class="fold"><summary><h2 class="sum"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>参考文献</h2></summary>
+<ol class="refs" id="refs"></ol>
+<p class="note-p">セッションの定義 A〜D の調査に使用した資料：</p>
+<ul class="refs" id="relrefs"></ul>
+</details>
+
+<script src="data.js?v=1797833612" defer></script>
+<script src="data-relations.js?v=1797833612" defer></script>
+<script src="data-stub.js?v=1797833612" defer></script>
+<script src="data-lanes.js?v=1797833612" defer></script>
+<script src="data-order-indep.js?v=1797833612" defer></script>
+<script src="app.js?v=1797833612" defer></script>
+
+</html>
