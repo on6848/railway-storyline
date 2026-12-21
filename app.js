@@ -79,7 +79,7 @@ function labelColor(l) {
 // 線の太さ：営業キロを 10 倍ごとの 4 段階に分ける（10km 未満、10〜100km、100〜1,000km、1,000km 以上）。
 // 営業キロの値がない線（現存しない会社、施設のみを持つ事業者の一部）は、最も細い段階にする。
 const TIERS = [[0, 3, '10km 未満'], [10, 4.5, '10〜100km'], [100, 6.5, '100〜1,000km'], [1000, 9, '1,000km 以上']];
-let thick = true, branchOn = true, indepOn = true;   // indepOn：法人別の構造を使わず、各定義の関係だけで図を作る   // branchOn：枝分かれを描く
+let thick = true, branchOn = true, indepOn = true, compactOn = true;   // compactOn：終わった線の行を、後から始まる線に使い回す   // indepOn：法人別の構造を使わず、各定義の関係だけで図を作る   // branchOn：枝分かれを描く
 const widthOf = l => { if (!thick) return LW; const k = SIZE.km[l.id]; return k == null ? TIERS[0][1] : TIERS.filter(t => k >= t[0]).pop()[1]; };
 const gap = () => thick ? 10 : 6;   // 束の中の線の間隔。太い線どうしが重ならない値にする
 const $ = id => document.getElementById(id);
@@ -227,16 +227,63 @@ function layout(relKey, opt = {}) {
     // 離れた行の線を一時期だけ寄せると、ほかの線を横切る長い移動と、線の入らない空の帯が残るため。
     if (s.legal && !isBase && (Y.get(ms[ms.length - 1]) - Y.get(ms[0])) / ROW > ms.length + 1) continue;
     const anchor = s.anchor || ms[Math.floor((ms.length - 1) / 2)], ai = ms.indexOf(anchor);
-    s.anchorY = Y.get(anchor);
+    s.anchorY = Y.get(anchor); s.anc = anchor;
     for (const m of s.members) {
       const l = byId[m.id];
       if (!Y.has(l.id)) continue;
       const off = s.legal ? m.off : ms.indexOf(l.id) - ai;
       const xa = X(D(m.from)), xb = m.to ? X(D(m.to)) : Infinity;
       if (xb <= l.x0 || xa >= l.x1) continue;
-      const slot = { id: l.id, ty: s.anchorY + off * gap(), xa: Math.max(xa, l.x0), xb, x1: Math.min(xb, l.x1), born: xa <= l.x0, from: m.from, to: m.to, sn: s.name, legal: !!s.legal };
+      const slot = { id: l.id, off, ty: s.anchorY + off * gap(), xa: Math.max(xa, l.x0), xb, x1: Math.min(xb, l.x1), born: xa <= l.x0, from: m.from, to: m.to, sn: s.name, legal: !!s.legal };
       mem.get(l.id).push(slot); s.slots.push(slot);
     }
+  }
+  // 空いた行を詰める：終わった線の行を、後から始まる線に使い回す（StoryFlow などの配置と同じ考え方）。
+  // 同じ時期に並ぶ線どうしの上下の順は変えない。順位（rankOf）・束の中の順・右端の社名の順は、詰める前の行 R で決める。
+  const R = new Map(Y);
+  if (compactOn) {
+    // 線が行を占める x の範囲：線、始まりの社名、終わりの社名、改称の名前、属するセッションの期間（帯と名前）
+    const PADX = 16, iv = new Map(shown.map(l => {
+      let a = l.x0 - (!l.from || indep ? 11 + textW(l.first || l.last || '') : 0), b = l.end ? l.x1 : Infinity;
+      if (l.end && l.last && !l.ren && !l.nolast) a = Math.min(a, (l.labelAt ? X(l.labelAt) : l.x1 - 12) - textW(l.last));
+      for (const [dt, nm] of l.ren || []) { const x = X(D(dt)), w = textW(nm) + 4; a = Math.min(a, x - w - 2); b = Math.max(b, x + 62 + w); }
+      return [l.id, [a, b]];
+    }));
+    // ponytail: セッションに属する線は、セッションの全期間その行を占めるものとして扱う（線の範囲とセッションの期間を 1 つの区間にまとめる）。
+    // 束へ寄る線・枝が通る範囲にほかの線を入れないため。詰め方が足りない場合は、線ごとに複数の区間を持たせる。
+    for (const s of sessions) {
+      if (!s.slots.length) continue;
+      const xa0 = Math.min(...s.slots.map(m => m.xa)), x1m = Math.max(...s.slots.map(m => m.x1)), w = textW(s.name), mid = (xa0 + Math.min(x1m, XE)) / 2;
+      const a = Math.min(xa0 - CW, mid - w), b = Math.max(x1m + CW, mid + w, xa0 + 4 + w);
+      for (const m of s.slots) { const v = iv.get(m.id); v[0] = Math.min(v[0], a); v[1] = Math.max(v[1], b); }
+    }
+    const rootOf = new Map(shown.map(l => [l.id, root(l)])), par = l => !indep && (l.into || l.from);
+    // ponytail: 順に 1 本ずつ、範囲が重なる前の線の全てより下の最も上の行に置く（O(n²)、最小の高さの保証はない）。線が数千本になったら走査線に変える。
+    y = groupTop[0]; groupTop.length = 0;
+    for (const [gi, [, lines]] of groups.entries()) {
+      groupTop.push(y);
+      const fam = isBase || (gi === 1 && !indep); let bottom = y;
+      // hit：2 本が同じ行を使えない（範囲が重なる、または吸収・分割の曲線でつながる親子）。need：上の線 k と下の線 l の間に要る幅
+      const pad = l => (isBase ? l.pad || 0 : 0) * ROW, pos = new Map(lines.map((l, i) => [l.id, i]));
+      const hit = (k, l) => { const [a, b] = iv.get(l.id), [c, d] = iv.get(k.id); return (a < d + PADX && c < b + PADX) || par(l) === k.id || par(k) === l.id; };
+      const need = (k, l) => ROW + pad(l) + (fam && rootOf.get(k.id) !== rootOf.get(l.id) ? FAM : 0);
+      lines.forEach((l, i) => {
+        let yy = y + pad(l);
+        for (let j = 0; j < i; j++) if (hit(lines[j], l)) yy = Math.max(yy, Y.get(lines[j].id) + need(lines[j], l));
+        Y.set(l.id, yy); bottom = Math.max(bottom, yy);
+      });
+      // 親より上に並ぶ線（親の上側の子と、その子孫）は、親の側へ寄せる。上へ詰めたままだと、親との間に、先に終わった兄弟の行の分の余白が残るため
+      // （例：JR東海と国鉄の間に、1906〜07 年に国有化された私鉄の行が残る）。後ろの線から順に、下の線に当たるまで下げる。
+      const upside = l => { for (let q = byId[par(l)]; q; q = byId[par(q)]) if (pos.get(q.id) > pos.get(l.id)) return true; return false; };
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const l = lines[i]; if (!upside(l)) continue;
+        let yy = Infinity;
+        for (let j = i + 1; j < lines.length; j++) if (hit(l, lines[j])) yy = Math.min(yy, Y.get(lines[j].id) - need(l, lines[j]));
+        if (yy < Infinity && yy > Y.get(l.id)) Y.set(l.id, yy);
+      }
+      if (lines.length) y = bottom + GGAP;
+    }
+    for (const s of sessions) if (s.slots.length) { s.anchorY = Y.get(s.anc); for (const m of s.slots) m.ty = s.anchorY + m.off * gap(); }
   }
   // 線の y 座標
   const yAt = (l, x) => {
@@ -273,7 +320,7 @@ function layout(relKey, opt = {}) {
     if (par && Y.has(par.id)) { if (l.into) mark(l.x1 - CW, l.x1); else mark(l.x0, l.x0 + CW); }
     for (let i = 0; i < n; i++) ys[i] = i > 0 && !win[i] && !win[i - 1] ? ys[i - 1] : yAt(l, xi + i);
     if (n && xi + n - 1 >= l.x1) ys.length = n - 1;
-    geo.set(l.id, { xi, ys, ya: yAt(l, l.x0), yb: yAt(l, l.x1), home: Y.get(l.id), row: Y.get(l.id), curved: !!((!indep && (l.into || l.from)) || mem.get(l.id).length) });
+    geo.set(l.id, { xi, ys, ya: yAt(l, l.x0), yb: yAt(l, l.x1), home: Y.get(l.id), y: Y.get(l.id), row: R.get(l.id), curved: !!((!indep && (l.into || l.from)) || mem.get(l.id).length) });
   }
   // 枝分かれ（Di Giacomo et al. 2020 の Storyline with Ubiquitous Actors）：1社が同じ時刻に複数のセッションに属するとき、
   // 線の本体は 1 つのセッション（重みが最も大きい所属）に入り、ほかの所属には本体から分かれた枝を入れる。
@@ -303,7 +350,7 @@ function layout(relKey, opt = {}) {
   // 組の位置は、各社名の理想の位置からのずれの平均が 0 になる所にする（順は yb の順のまま。引き出し線は交差しない）。
   {
     const hOf = l => l.logo ? 24 : 19;
-    const its = shown.filter(l => !l.end).map(l => ({ l, d: geo.get(l.id).yb, h: hOf(l) })).sort((p, q) => p.d - q.d || Y.get(p.l.id) - Y.get(q.l.id));
+    const its = shown.filter(l => !l.end).map(l => ({ l, d: geo.get(l.id).yb, h: hOf(l) })).sort((p, q) => p.d - q.d || R.get(p.l.id) - R.get(q.l.id));
     const grs = [];
     for (const it of its) {
       let g = { its: [it], offs: [0], y: it.d };
@@ -694,6 +741,7 @@ $('tabs').onclick = e => { const b = e.target.closest('button'); if (!b || b.dat
 $('hide').onchange = () => show(relNow);
 $('thick').onchange = () => { thick = $('thick').checked; if (mode === 'story') show(relNow); };
 $('indep').onchange = () => { indepOn = $('indep').checked; if (mode === 'story') show(relNow, { still: true }); };
+if ($('compact')) $('compact').onchange = () => { compactOn = $('compact').checked; if (mode === 'story') show(relNow, { still: true }); };
 $('branch').onchange = () => { branchOn = $('branch').checked; if (mode === 'story') show(relNow, { still: true }); };
 addEventListener('keydown', e => {   // 左右の矢印キーで定義を切り替える（入力欄の操作中は除く）
   if (e.target.closest && e.target.closest('input, select, textarea') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
@@ -1018,8 +1066,14 @@ function check() {
     const inBox = (x, y) => x > b.x + 1 && x < b.x + b.width - 1 && y > b.y + 2 && y < b.y + b.height - 2;
     if (inBox(l.x0, g.ya) || inBox(l.x1, g.yb) || g.ys.some((y, i) => inBox(g.xi + i, y))) textOnLine.push(t + ' / ' + l.id);
   }
+  // 行を詰めたあとも、同じ時期にある線どうしの上下の順（詰める前の行の順）が変わらず、同じ行に重ならないこと
+  let rowOrder = 0;
+  for (const [, ls] of L.groups) for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) {
+    const a = ls[i], b = ls[j], p = L.geo.get(a.id), q = L.geo.get(b.id);
+    if (p && q && a.x0 < b.x1 && b.x0 < a.x1 && (p.row - q.row) * (p.y - q.y) <= 0) rowOrder++;
+  }
   const outside = boxes.filter(({ b }) => b.x < -2 || b.x + b.width > W || b.y < 0 || b.y + b.height > L.H).map(x => x.t);
-  return { rel: L.relKey, renameNoLabel: noLabel.slice(), lines: L.shown.length, crossings: L.crossings, textOverlaps: textOverlaps.length, textOnLine: textOnLine.length, outside,
+  return { rel: L.relKey, renameNoLabel: noLabel.slice(), lines: L.shown.length, crossings: L.crossings, textOverlaps: textOverlaps.length, textOnLine: textOnLine.length, rowOrder, outside,
            sample: [...textOverlaps.slice(0, 3), ...textOnLine.slice(0, 3)],
            unsourced: EVENTS.filter(e => !e.refs.length && !e.unv).length, unverified: EVENTS.filter(e => e.unv).length };
 }
