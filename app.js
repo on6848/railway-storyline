@@ -1040,7 +1040,7 @@ function fillTables() {
   $('relrefs').innerHTML = Object.entries(RELATION_URLS).map(([k, us]) => `<li>${esc(RELS[k].name)}（${us.length}件）：${us.map(link).join('、')}</li>`).join('');
 }
 for (const d of document.querySelectorAll('details.fold')) d.addEventListener('toggle', fillTables);
-$('nline').textContent = $('nline2').textContent = LINES.length;
+for (const id of ['nline', 'nline2']) if ($(id)) $(id).textContent = LINES.length;
 $('nodate').innerHTML = NODATE.length ? '線の始点または終点の日付が未確認のため、図に線を描いていない事業者（' + NODATE.length + '社）：' + NODATE.map(n => esc(n[0])).join('、') : '';
 
 show(relNow, { still: true });
