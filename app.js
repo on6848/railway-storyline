@@ -762,7 +762,6 @@ let relNow = RELS[location.hash.slice(1)] ? location.hash.slice(1) : 'base';
 $('tabs').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.rel === relNow) return; relNow = b.dataset.rel; history.replaceState(null, '', '#' + relNow); show(relNow); };
 $('hide').onchange = () => show(relNow);
 $('thick').onchange = () => { thick = $('thick').checked; if (mode === 'story') show(relNow); };
-$('indep').onchange = () => { indepOn = $('indep').checked; if (mode === 'story') show(relNow, { still: true }); };
 if ($('compact')) $('compact').onchange = () => { compactOn = $('compact').checked; if (mode === 'story') show(relNow, { still: true }); };
 $('branch').onchange = () => { branchOn = $('branch').checked; if (mode === 'story') show(relNow, { still: true }); };
 addEventListener('keydown', e => {   // 左右の矢印キーで定義を切り替える（入力欄の操作中は除く）
