@@ -1,0 +1,72 @@
+/* 1920×1080 のスライドの共通様式。色はテーマ（body[data-theme=...]）で切り替える。
+   配色の規則：白（背景）70 %・主色 25 %・差し色 5 %。影付きのカード、左端の強調バー、区切りの上線は使わない。 */
+:root { --main:#1F4E79; --acc:#C8641E; --s3:#6B5E8E; --bg:#FAFAF7; --ink:#1F2328; --gray:#4A515A; --line:#9AA3AD; --panel:#EEF2F6 }
+/* データの意味に結びつく色はテーマで変えない（危険＝赤・注意＝黄・安全＝青緑） */
+:root { --danger:#DC3C3D; --caution:#E0A000; --safe:#1B8A8F }
+/* 配色ごとに上書きする装飾：--acct＝文字に使う差し色、--mark＝キーワードの蛍光ペン、--bw＝枠の太さ、--dots＝水玉の濃さ */
+:root { --acct:var(--acc); --mark:transparent; --bcol:var(--main); --bw:2px; --dotc:transparent }
+
+body { font-family:'Noto Sans JP', 'Noto Sans CJK JP', sans-serif; color:var(--ink) }
+section { background:var(--bg); padding:80px 96px 112px; display:flex; flex-direction:column; gap:28px; counter-increment:page }
+section.cover { padding:128px 96px; justify-content:center; gap:28px }
+h1 { font-size:72px; font-weight:700; line-height:1.3; color:var(--ink) }
+h2 { font-size:52px; font-weight:700; line-height:1.3; color:var(--ink); padding-bottom:16px; border-bottom:2px solid var(--main) }
+h2 .cn { color:var(--main) }           /* 見出しの章番号 */
+h3 { font-size:30px; font-weight:700; line-height:1.4; color:var(--main) }
+.key { font-size:34px; font-weight:700; line-height:1.5 }   /* 見出し直下に置く結論 */
+.body { font-size:30px; line-height:1.55 }
+.note { font-size:24px; line-height:1.5; color:var(--gray) }
+.src { font-size:18px; line-height:1.4; color:var(--gray) }
+b, strong { color:var(--bcol); background-image:linear-gradient(transparent 62%, var(--mark) 62%) }
+.acc { color:var(--acct) }
+.rule { width:120px; height:6px; background:var(--main) }     /* 表紙の太線 */
+.foot { position:absolute; left:96px; bottom:40px; font-size:24px; color:var(--gray) }
+.pno { position:absolute; right:96px; bottom:40px; font-size:24px; color:var(--gray) }
+.pno::after { content:counter(page) }
+
+/* 紙の質感：細かい粒を背景色に掛ける。濃さは配色ごとの --grain（既定は 0＝粒なし） */
+section::before { content:''; position:absolute; inset:0; pointer-events:none; mix-blend-mode:multiply; opacity:var(--grain, 0);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncR type='linear' slope='2.4' intercept='-0.7'/%3E%3CfeFuncG type='linear' slope='2.4' intercept='-0.7'/%3E%3CfeFuncB type='linear' slope='2.4' intercept='-0.7'/%3E%3CfeFuncA type='linear' slope='1.6' intercept='-0.2'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size:220px 220px }
+section > * { position:relative; z-index:1 }
+
+/* 水玉：塗った面の上に重ねる。色は配色ごとの --dotc（既定は透明＝水玉なし） */
+.dot { background-image:radial-gradient(var(--dotc) 3.5px, transparent 3.7px); background-size:24px 24px }
+.band { height:120px; background-color:var(--mark) }   /* 表紙の帯。--mark がない配色では透明になる */
+
+/* 箇条書き：入れ子も同じ文字サイズ、字下げは全角1文字分 */
+ul.b { font-size:30px; line-height:1.55; padding-left:1.1em; list-style-type:'・'; display:flex; flex-direction:column; gap:12px }
+ul.b ul.s { font-size:30px; margin:6px 0 0; padding-left:1.1em; list-style-type:'－'; gap:6px; display:flex; flex-direction:column }
+ol.b { font-size:30px; line-height:1.55; padding-left:1.5em; display:flex; flex-direction:column; gap:12px }
+p, h1, h2, h3, ul, ol, figure, table { margin:0 }
+
+/* まとまりの境界：まず余白の比で示し、足りないときだけ薄い面で囲む（共通領域） */
+.grp { background:var(--panel); padding:24px 28px; display:flex; flex-direction:column; gap:12px }
+.row { display:flex; gap:48px }
+.col { display:flex; flex-direction:column; gap:12px; flex:1; min-width:0 }
+
+/* 図と表 */
+figure.fg { display:flex; flex-direction:column; gap:10px; flex:1 1 0; min-height:0 }
+figure.fg svg, figure.fg img { display:block; width:100%; height:auto; max-height:100%; object-fit:contain }
+figcaption { font-size:24px; line-height:1.5 }
+.lg { display:flex; gap:36px; font-size:24px; flex-wrap:wrap }        /* 凡例は記号＋短い名前 */
+.lg span { display:inline-flex; align-items:center; gap:8px }
+table.t { border-collapse:collapse; font-size:26px }
+.t th, .t td { padding:8px 20px; border-bottom:1px solid #C9CED6; text-align:right; white-space:nowrap }
+.t th { border-bottom:2px solid var(--main); font-weight:700; color:var(--main) }
+.t .l { text-align:left }
+.t .hl { color:var(--acct); font-weight:700 }
+.tcap { font-size:24px; margin-bottom:8px }
+.t .sub, .tcap .sub { color:#5A6270; font-size:0.85em }
+.ref { font-size:18px; line-height:1.5; break-inside:avoid; margin-bottom:10px; overflow-wrap:anywhere }
+.refs { column-count:2; column-gap:48px }
+
+/* 手順：枠は細く控えめに */
+.step { box-sizing:border-box; flex:1; display:flex; flex-direction:column; gap:10px; padding:20px 22px; border:var(--bw) solid var(--line); background:#fff }
+.step .sh { font-size:28px; font-weight:700; color:var(--main) }
+.step .sb { font-size:26px; line-height:1.5 }
+.ico { flex:none; color:var(--main) }
+
+/* テーマ切替の操作部（印刷と全画面では消す） */
+#theme { position:fixed; right:12px; top:10px; z-index:9; font-size:14px; padding:4px 8px }
+@media print { #theme { display:none } }
