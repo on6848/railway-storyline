@@ -28,6 +28,7 @@
   #fig .yr { font-size: 12px; font-variant-numeric: tabular-nums; }
   #fig .situ { font-size: 12.5px; }
   #fig .grp { font-size: 15px; font-weight: 800; letter-spacing: .04em; }
+  #fig .foldbtn { cursor: pointer; fill: #1F4E79; }
   #fig .note { font-size: 13px; font-weight: 700; }
   #fig .now { font-size: 13px; font-weight: 700; }
   #fig .band { font-size: 12px; font-weight: 700; }
@@ -80,6 +81,7 @@
   #fig .fade { animation: fadein .5s ease both; }
   #fig.moving .fade { animation: fadein .45s .75s ease both; }
   #fig .ln.enter { animation: fadein .5s .5s ease both; }
+  #fig.first .fade { animation: none; }
   @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { #fig .fade, #fig .ln.enter { animation: none; } }
   .ln.dim path.vis, .ln.dim circle, .ln.dim .lead { opacity: .28; }
@@ -186,7 +188,7 @@
 
 <details class="fold"><summary><h2 class="sum"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>参考文献</h2></summary>
 <ol class="refs" id="refs"></ol>
-<p class="note-p">セッションの定義 A〜D の調査に使用した資料：</p>
+<p class="note-p">セッションの定義 A〜D・F に使用した資料：</p>
 <ul class="refs" id="relrefs"></ul>
 </details>
 
@@ -194,6 +196,7 @@
 <script src="data-auto.js" defer></script>
 <script src="data-defunct.js" defer></script>
 <script src="data-relations.js" defer></script>
+<script src="data-corridors.js" defer></script>
 <script src="data-order.js" defer></script>
 <script src="data-order-coupled.js" defer></script>
 <script src="data-order-indep.js" defer></script>
