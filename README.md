@@ -6,6 +6,8 @@
 
 公開ページ：https://on6848.github.io/railway-storyline/
 
+研究のスライド：https://on6848.github.io/railway-storyline/slides/
+
 ## 図の読み方
 
 - 1本の線：1つの会社の系譜
