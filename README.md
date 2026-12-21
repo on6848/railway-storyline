@@ -5,8 +5,8 @@
 **公開ページとリンク**
 
 <!-- readme-links:start -->
-- 公開サイト：[文豪19人の関係の Storyline](https://on6848.github.io/railway-storyline/bungo/)
 - サイト：[日本の鉄道会社の合併と分割：Storyline 可視化](https://on6848.github.io/railway-storyline/)
+- 公開サイト：[文豪19人の関係の Storyline](https://on6848.github.io/railway-storyline/bungo/)
 - スライド：[関係の種類ごとの Storyline 可視化（中間整理）](https://on6848.github.io/railway-storyline/slides/)
 <!-- readme-links:end -->
 
