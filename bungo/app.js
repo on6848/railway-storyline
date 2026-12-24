@@ -659,6 +659,7 @@ function show(relKey, opt = {}) {
   cancelAnimationFrame(raf); clearTimeout(crossT);
   draw(L);
   cur = L;
+  refocus();
   const still = !old || matchMedia('(prefers-reduced-motion: reduce)').matches || opt.still;
   if (!still) {
     const els = [...svg.querySelectorAll('.ln')].map(el => {
@@ -777,6 +778,13 @@ function focusLine(l, pin) {
   }
 }
 function clearFocus() { pinned = null; svg.classList.remove('hl'); $('tip').hidden = true; }
+// 描き直したあとに、固定した強調を付け直す（作り直した線には on クラスが付いていないため）。
+// 固定した線が新しい図にないとき（折り畳み・路線図など）と、固定していない強調は、解除する。
+function refocus() {
+  if (pinned && svg.querySelector(`.ln[data-id="${CSS.escape(pinned.id)}"]`)) return focusLine(pinned, true);
+  if (pinned) $('find').value = '';
+  clearFocus();
+}
 const ym = d => { const [y, m] = String(d).split('-'); return y + '年' + (m ? Number(m) + '月' : ''); };
 function tipFor(l) {
   const ss = cur.sessions.filter(s => s.slots.some(m => m.id === l.id));
@@ -929,9 +937,9 @@ function showMap(relKey, fromStory = null) {
   const L = layout(relKey, {});
   clearTimeout(crossT); cancelAnimationFrame(raf);
   const vb = viewBoxOf(mapView);
-  const done = () => { drawMap(L); svg.setAttribute('viewBox', vb.join(' ')); };
+  cur = L;   // done の中の refocus が、新しい定義のセッションを参照するため、描画より前に更新する
+  const done = () => { drawMap(L); refocus(); svg.setAttribute('viewBox', vb.join(' ')); };
   if (fromStory) morphLines(fromStory, true, [0, 0, W, fromStory.H], vb, done); else done();
-  cur = L;
   for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-pressed', b.dataset.rel === relKey);
   $('reldesc').textContent = L.rel.desc;
   $('hidewrap').hidden = true;
@@ -1051,7 +1059,8 @@ function check() {
     if (inBox(l.x0, g.ya) || inBox(l.x1, g.yb) || g.ys.some((y, i) => inBox(g.xi + i, y))) textOnLine.push(t + ' / ' + l.id);
   }
   const outside = boxes.filter(({ b }) => b.x < -2 || b.x + b.width > W || b.y < 0 || b.y + b.height > L.H).map(x => x.t);
-  return { rel: L.relKey, renameNoLabel: noLabel.slice(), lines: L.shown.length, crossings: L.crossings, textOverlaps: textOverlaps.length, textOnLine: textOnLine.length, outside,
+  const focusLost = svg.classList.contains('hl') && !svg.querySelector('.ln.on');   // 強調中なのに、強調した線が 1 本もない（全ての線が薄くなる）
+  return { rel: L.relKey, focusLost, renameNoLabel: noLabel.slice(), lines: L.shown.length, crossings: L.crossings, textOverlaps: textOverlaps.length, textOnLine: textOnLine.length, outside,
            sample: [...textOverlaps.slice(0, 3), ...textOnLine.slice(0, 3)],
            unsourced: EVENTS.filter(e => !e.refs.length && !e.unv).length, unverified: EVENTS.filter(e => e.unv).length };
 }
