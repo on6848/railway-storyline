@@ -6,7 +6,7 @@ const ML = 150, FAM = 22, ROW = 26, LW = 5, CW = 18, TOP = 104, GGAP = 84, LEAD 
 // 横軸は区間ごとに 1 年の幅（px）を変える。[開始年, 1年の幅]
 // 横軸：1 年の幅を、その年の出来事（設立・吸収・分割・合併・改称）の数から決める。
 // 出来事が多い年ほど広くし、線の出入りが重ならないようにする。1 年の幅＝BASE＋PER×（前後 1 年を含めた出来事の数）。
-const Y0 = 1858, Y1 = 1971, BASEW = 3, PERW = 2.4, TOTALW = 2100;
+const Y0 = 1858, Y1 = 2024, BASEW = 3, PERW = 2.4, TOTALW = 3060;
 const evYears = [];
 for (const l of LINES) { evYears.push(+l.start.slice(0, 4)); if (l.end) evYears.push(+l.end.slice(0, 4)); for (const [d] of l.ren || []) evYears.push(+d.slice(0, 4)); }
 for (const s of SESSIONS) { evYears.push(+s.to.slice(0, 4)); for (const m of s.members) evYears.push(+m.from.slice(0, 4)); }
@@ -66,12 +66,25 @@ const smooth = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 // 調査結果に由来する URL は、http(s) のものだけをリンクにする
 const link = u => /^https?:\/\//.test(u) ? `<a href="${esc(u)}">${esc(u)}</a>` : esc(u);
-const INK = '#1F2933', SUB = '#5B6670', HI = '#FBE9C8', HI_INK = '#C9821A', BAND = '#DDE1E6';
+let INK = '#1F2933', SUB = '#5B6670', HI = '#FBE9C8', HI_INK = '#C9821A', BAND = '#DDE1E6';
+// 文豪らしい見た目の案（?theme=genko 原稿用紙、?theme=washi 和綴じ本）。線の色は日本の伝統色。人物の区別は色相のまま（Munzner の identity チャネル）
+const THEME = new URLSearchParams(location.search).get('theme');
+const DENTO = [['藍', '#165E83'], ['臙脂', '#B94047'], ['萌黄', '#7B9A2F'], ['山吹', '#D9A000'], ['江戸紫', '#745399'], ['浅葱', '#00A3AF'], ['柿', '#ED6D3D'], ['鉄紺', '#17184B'],
+  ['若竹', '#3E9E6A'], ['蘇芳', '#9E3D3F'], ['群青', '#4C6CB3'], ['黄土', '#B8862F'], ['牡丹', '#D6457E'], ['松葉', '#6B8746'], ['桔梗', '#5654A2'], ['茜', '#B7282E'],
+  ['青磁', '#4F9C84'], ['鶯', '#7A7432'], ['紅梅', '#D45F7C'], ['納戸', '#00718E'], ['焦茶', '#6F4B3E'], ['瑠璃', '#1E50A2']];
+let ERA_BG = ['#F6F7F8', '#fff'];
+if (THEME) {
+  document.body.classList.add('theme-' + THEME);
+  LINES.forEach((l, i) => { l.c = DENTO[i % DENTO.length][1]; l.dento = DENTO[i % DENTO.length][0]; });
+  if (THEME === 'genko') { INK = '#2B2523'; SUB = '#6B5E58'; BAND = '#ECEAE6'; ERA_BG = ['#FFFEFA', '#FFFEFA']; }
+  if (THEME === 'washi') { INK = '#2E2A24'; SUB = '#6E6656'; BAND = '#E7E4DE'; ERA_BG = ['#F3F1EC', '#FBFAF7']; }
+}
 const spanX = (a, b) => [X(D(a)), b ? X(D(b) + (b.length > 4 ? 0 : 1)) : X(D(a))];   // 年のみの終了は年末まで
 const svg = document.getElementById('fig');
 svg.style.minWidth = Math.ceil(W) + 'px';   // 図を縮小せず、原寸で横にスクロールする（縮小すると文字と線の間隔が読めない）
 // 名前の文字の色：線の色を使い、白地で読めるよう明るい色は暗くする（明度 L を 0.42 以下に抑える）
 function labelColor(l) {
+  return l.c;   // 人物名の文字の色は、必ず線の色と同じにする（指示、2026-12-22）。以前は明るい色を暗くしていた
   const [h, s, L] = hsl(l.c);
   if (L <= 0.42) return l.c;
   const l2 = 0.42, c = (1 - Math.abs(2 * l2 - 1)) * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l2 - c / 2;
@@ -122,6 +135,7 @@ function applyLanes(L) {
   for (const l of L.shown) {
     const c = String(+l.id.slice(1)), g = L.geo.get(l.id);
     const v = S.y.map(m => m[c] === undefined ? null : yy(m[c]));
+    if (v.every(x => x === null)) continue;   // 配置の計算に入っていない線（計算の後に足した人物）は、元の位置のまま描く
     for (let f = 1; f < nF; f++) if (v[f] === null) v[f] = v[f - 1];          // 居住の記録がない年は、前の年の位置のまま
     for (let f = nF - 2; f >= 0; f--) if (v[f] === null) v[f] = v[f + 1];
     const at = x => {
@@ -144,12 +158,14 @@ function applyLanes(L) {
     for (let f = 0; f <= nF; f++) {
       const on = f < nF && Object.values(S.loc[f]).some(x => String(x) === loc);
       if (on && run === null) run = f;
-      if (!on && run !== null) { L.lanes.push({ x0: XS[run], x1: XS[f], y0: yy(a) - P, y1: yy(b) + P, name: first ? NM[loc] : '' }); first = false; run = null; }
+      if (!on && run !== null) { L.lanes.push({ x0: XS[run], x1: XS[f], y0: yy(a) - P, y1: yy(b) + P, name: NM[loc] }); first = false; run = null; }
     }
   }
+  for (const b of S.bands || []) L.lanes.push({ kind: 'meet', xa: (XS[b.year - LANES.y0] + XS[b.year - LANES.y0 + 1]) / 2, xb: (XS[(b.year_end || b.year) - LANES.y0] + XS[(b.year_end || b.year) - LANES.y0 + 1]) / 2, x0: XS[b.year - LANES.y0], x1: XS[(b.year_end || b.year) - LANES.y0 + 1], y0: yy(b.y0) - P, y1: yy(b.y1) + P, name: b.name, ys: (b.ys || []).map(yy), who: b.who || [], remote: !!b.remote });
+  for (const m of S.marks || []) L.lanes.push({ kind: 'remote', x: (XS[m.year - LANES.y0] + XS[m.year - LANES.y0 + 1]) / 2, ys: m.ys.map(yy), who: m.who, name: m.name, mk: m.kind });
   L.sessions = []; L.branches = []; L.inRel = new Set(L.shown.map(l => l.id));
-  L.groups = [[S.title || '居住地：場所の区間を固定（場所の順は、4粒度の交差の合計が最少）', L.shown], ['', []]]; L.groupTop = [OFF, OFF];
-  L.AXIS_Y = maxY + 40; L.H = L.AXIS_Y + 44; L.crossings = undefined;
+  L.groups = [[S.title || '居住地：場所の区間を固定（場所の順は、北から南）', L.shown], ['', []]]; L.groupTop = [OFF, OFF];
+  L.AXIS_Y = maxY + 40; L.H = L.AXIS_Y + (THEME ? 62 : 44); L.crossings = undefined;
   return L;
 }
 function layout(relKey, opt = {}) { return applyLanes(layout0(relKey, opt)); }
@@ -363,7 +379,7 @@ function layout0(relKey, opt = {}) {
     for (const g of grs) g.its.forEach((it, i) => { geo.get(it.l.id).home = g.y + g.offs[i]; });
   }
   const AXIS_Y = y + 4;
-  return { relKey, rel, isBase, indep, opt, groups, groupTop, sessions, inRel, shown, geo, branches, order, finalOf: finalOut, situ, SITU_TOP, AXIS_Y, H: AXIS_Y + 44 };
+  return { relKey, rel, isBase, indep, opt, groups, groupTop, sessions, inRel, shown, geo, branches, order, finalOf: finalOut, situ, SITU_TOP, AXIS_Y, H: AXIS_Y + (THEME ? 62 : 44) };
 }
 
 // 交差の数：整数の x ごとの y を比べ、2 本の線の上下が入れ替わった回数を数える
@@ -524,6 +540,37 @@ const pathFrom = (l, g, x) => { const i0 = Math.max(0, Math.ceil(x - g.xi)); if 
   return d + `L${l.x1.toFixed(1)} ${g.yb.toFixed(1)}`; };
 const leadOf = (l, ye, home) => `M${l.x1} ${ye}C${l.x1 + LEAD / 2} ${ye} ${LX - LEAD / 2} ${home} ${LX} ${home}`;
 
+// 和暦：西暦の年を「明治43」の形にする（改元の年は新しい元号。1868 年は明治元）
+const WAREKI = [['昭和', 1926], ['大正', 1912], ['明治', 1868]];
+const wareki = y => { const e = WAREKI.find(([, s]) => y >= s); if (!e) return ''; const n = y - e[1] + 1; return e[0] + (n === 1 ? '元' : n); };
+// 筆の線：線の可視の経路をなぞり、太さが変わる塗りの形（起筆で太く、送筆でゆるやかに揺れ、収筆で細く払う）に置き換える。
+// 太さの変化は装飾で、量を表さない（凡例に明記）。切り替えの動きの間は元の線に戻し、動き終わってから描き直す。
+function brushify() {
+  return;   // 筆の線は使わない：線の太さは量を表す視覚チャネルとして使いうるため、装飾で太さを変えると誤読される（指摘、2026-12-22）
+  if (!THEME) return;
+  for (const g of svg.querySelectorAll('g.ln')) {
+    const vis = g.querySelector('path.vis'); if (!vis) continue;
+    g.querySelector('path.brush')?.remove();
+    const len = vis.getTotalLength(); if (!(len > 4)) continue;
+    const seed = [...(g.dataset.id || '')].reduce((a, c) => a + c.charCodeAt(0), 0);
+    const base = 3.4, step = 3, n = Math.max(2, Math.ceil(len / step)), L = [], R = [];
+    const pts = Array.from({ length: n + 1 }, (_, i) => vis.getPointAtLength(Math.min(len, i * len / n)));
+    for (let i = 0; i <= n; i++) {
+      const s = i * len / n, a = pts[Math.max(0, i - 1)], b = pts[Math.min(n, i + 1)];
+      let dx = b.x - a.x, dy = b.y - a.y; const dl = Math.hypot(dx, dy) || 1; dx /= dl; dy /= dl;
+      const wob = 0.82 + 0.2 * Math.sin(s / 83 + seed) + 0.08 * Math.sin(s / 29 + seed * 1.7);
+      const head = s < 12 ? 0.75 + 0.55 * Math.sin(Math.PI / 2 * s / 12) : 1.3 - 0.3 * Math.min(1, (s - 12) / 40);
+      const tail = Math.min(1, (len - s) / 26) ** 0.7;
+      const w = base * wob * head * Math.max(0.18, tail) / 2;
+      L.push([pts[i].x - dy * w, pts[i].y + dx * w]); R.push([pts[i].x + dy * w, pts[i].y - dx * w]);
+    }
+    const d = 'M' + [...L, ...R.reverse()].map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).join('L') + 'Z';
+    const br = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    br.setAttribute('class', 'brush'); br.setAttribute('d', d); br.setAttribute('fill', vis.getAttribute('stroke')); br.setAttribute('pointer-events', 'none');
+    vis.after(br); g.classList.add('brushed');
+  }
+}
+function unbrush() { for (const b of svg.querySelectorAll('path.brush')) b.remove(); for (const g of svg.querySelectorAll('g.brushed')) g.classList.remove('brushed'); }
 function draw(L) {
   const { AXIS_Y, H, isBase } = L;
   let out = '', evs = '';
@@ -531,7 +578,7 @@ function draw(L) {
   // 元号の帯
   ERAS.forEach(([n, y], i) => {
     const x0 = X(Math.max(y, 1870)), x1 = i + 1 < ERAS.length ? X(ERAS[i + 1][1]) : XE;
-    out += `<rect x="${x0}" y="14" width="${x1 - x0}" height="${AXIS_Y - 14}" fill="${i % 2 ? '#fff' : '#F6F7F8'}"/>`
+    out += `<rect x="${x0}" y="14" width="${x1 - x0}" height="${AXIS_Y - 14}" fill="${i % 2 ? ERA_BG[1] : ERA_BG[0]}"${THEME === 'genko' ? ' fill-opacity="0.55"' : ''}/>`
          + `<text class="era" x="${x0 + 8}" y="32" fill="${SUB}">${n}</text>`;
   });
   // 強調する情勢：図の縦幅全体の背景帯（単発の出来事は縦線）
@@ -549,7 +596,8 @@ function draw(L) {
     if (!isL && !(r >= WIDE || y % 5 === 0)) continue;
     if (isL) out += `<line x1="${X(y)}" x2="${X(y)}" y1="60" y2="${AXIS_Y}" stroke="#E4E7EA"/>`
                  + `<text class="yr" x="${X(y)}" y="54" text-anchor="middle" fill="${SUB}">${y}</text>`
-                 + `<text class="yr" x="${X(y)}" y="${AXIS_Y + 24}" text-anchor="middle" fill="${INK}">${y}</text>`;
+                 + `<text class="yr" x="${X(y)}" y="${AXIS_Y + 24}" text-anchor="middle" fill="${INK}">${y}</text>`
+                 + (THEME ? `<text class="yr wareki" x="${X(y)}" y="${AXIS_Y + 42}" text-anchor="middle" fill="${SUB}">${wareki(y)}</text>` : '');
     out += `<line x1="${X(y)}" x2="${X(y)}" y1="${AXIS_Y}" y2="${AXIS_Y + (isL ? 8 : 4)}" stroke="${INK}"/>`;
   }
   out += `<path d="M${ML} ${AXIS_Y}H${XE + 14}m-7 -4l7 4l-7 4" stroke="${INK}" fill="none"/>`;
@@ -593,8 +641,30 @@ function draw(L) {
       : `<text class="lab band halo" x="${xa0 + 4}" y="${top - 4}" fill="${INK}">${esc(s.name)}</text>`;
   }
   for (const r of L.lanes || []) {
+    if (r.kind === 'remote') {   // 非対面の交流（書簡・誌上）：線は動かさず、両者の線の上に同じ形の印を置く。書簡＝四角、誌上＝ひし形。縁は人物の線の色
+      const s = 4;
+      names += `<g class="remote"><title>${esc(r.name)}（${esc(r.who.join('・'))}）</title>` + r.ys.map((y, k) => {
+        const c = (LINES.find(l => l.first === r.who[k]) || {}).c || INK;
+        return r.mk === '書簡' ? `<rect x="${r.x - s}" y="${y - s}" width="${2 * s}" height="${2 * s}" fill="#fff" stroke="${c}" stroke-width="1.8"/>`
+                              : `<path d="M${r.x} ${y - s - 1}L${r.x + s + 1} ${y}L${r.x} ${y + s + 1}L${r.x - s - 1} ${y}Z" fill="#fff" stroke="${c}" stroke-width="1.8"/>`;
+      }).join('') + '</g>';
+      continue;
+    }
+    if (r.kind === 'meet') {   // 交流：集まった線を角の丸い枠（短い交流では円に近い形）で囲み、各線に白抜きの丸を付ける。名前はマウスを重ねたときに出す
+      // 囲みは丸にぴったり沿わせる：丸の半径＋線の太さ分のみ外側に広げる。複数年に続く交流は、始まりと終わりの年の丸を結ぶ横長の囲み
+      const R0 = 3.6, pad = R0 + 2.2, ya = Math.min(...r.ys), yb = Math.max(...r.ys), xs = r.xa === r.xb ? [r.xa] : [r.xa, r.xb];
+      names += `<g class="meet"><title>${esc(r.name)}（${esc(r.who.join('・'))}）</title>`
+             + `<rect x="${r.xa - pad}" y="${ya - pad}" width="${r.xb - r.xa + 2 * pad}" height="${yb - ya + 2 * pad}" rx="${pad}" fill="none" stroke="${INK}" stroke-width="1.5"${r.remote ? ' stroke-dasharray="4 3"' : ''}/>`
+             + xs.map(cx => r.ys.map((y, k) => `<circle cx="${cx}" cy="${y}" r="${R0}" fill="#fff" stroke="${(LINES.find(l => l.first === r.who[k]) || {}).c || INK}" stroke-width="1.8"/>`).join('')).join('') + '</g>';   // 丸の色は、その人物の線の色（指示、2026-12-22）
+      continue;
+    }
     bands += `<rect x="${r.x0}" y="${r.y0}" width="${r.x1 - r.x0}" height="${r.y1 - r.y0}" rx="5" fill="${BAND}"/>`;
-    if (r.name) names += `<text class="lab band halo" x="${r.x0 + 4}" y="${r.y0 - 3}" fill="${INK}">${esc(r.name)}</text>`;
+    if (r.name && THEME) {   // 落款のような印：墨色の角を丸めた枠に白抜きの文字。色相を持たせない（線の色相は人物の識別に使うため、ほかの要素に色の意味を足さない。指摘、2026-12-22）
+      const w = textW(r.name) * 0.92 + 10;
+      names += `<g class="seal"><rect x="${r.x0 + 2}" y="${r.y0 - 19}" width="${w}" height="17" rx="2.5" fill="${INK}"/>`
+             + `<rect x="${r.x0 + 4}" y="${r.y0 - 17}" width="${w - 4}" height="13" rx="1.5" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width=".8"/>`
+             + `<text class="lab band" x="${r.x0 + 7}" y="${r.y0 - 6.5}" fill="#fff">${esc(r.name)}</text></g>`;
+    } else if (r.name) names += `<text class="lab band halo" x="${r.x0 + 4}" y="${r.y0 - 3}" fill="${INK}">${esc(r.name)}</text>`;
   }
   out += `<g class="fade">${bands}</g>`;
   // 見出し・注釈・情勢の段
@@ -644,10 +714,11 @@ function draw(L) {
     if (!l.end) out += `<path class="lead" d="${leadOf(l, g.yb, g.home)}" stroke="${l.c}"/>`
                      + (l.logo ? `<image href="logos/${esc(l.logo)}.svg" x="${LX + 6}" y="${g.home - 11}" width="72" height="22" preserveAspectRatio="xMinYMid meet"/>` : '')
                      + `<text class="lab now" x="${LX + (l.logo ? 86 : 6)}" y="${g.home + 4.5}" fill="${labelColor(l)}">${esc(l.last)}</text>`;
-    else if (l.last && !l.ren) out += `<text class="lab last" x="${l.labelAt ? X(l.labelAt) : l.x1 - 12}" y="${g.yb - 9}" text-anchor="end" fill="${INK}">${esc(l.last)}</text>`;
+    else if (l.last && !l.ren) out += `<text class="lab last" x="${l.labelAt ? X(l.labelAt) : l.x1 - 12}" y="${g.yb - 9}" text-anchor="end" fill="${labelColor(l)}">${esc(l.last)}</text>`;
     out += '</g>';
   }
   svg.innerHTML = out + `<g class="fade">${names}</g><g class="evs">${evs}</g>`;
+  brushify();
 }
 
 // 切り替え：線を旧配置から新配置へ連続的に動かす。背景帯・名前・見出しは、線が動いたあとに現れる。
@@ -681,9 +752,9 @@ function show(relKey, opt = {}) {
         if (e.lead) { e.lead.setAttribute('d', leadOf(e.l, yb, home)); e.now.setAttribute('y', home + 4.5); if (e.img) e.img.setAttribute('y', home - 11); }
         if (e.last) e.last.setAttribute('y', yb - 9);
       }
-      if (done) svg.classList.remove('moving'); else raf = requestAnimationFrame(frame);
+      if (done) { svg.classList.remove('moving'); brushify(); } else raf = requestAnimationFrame(frame);
     };
-    raf = requestAnimationFrame(frame);
+    unbrush(); raf = requestAnimationFrame(frame);
   }
   // 操作の欄の表示を合わせる
   for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-pressed', b.dataset.rel === relKey);
@@ -993,6 +1064,8 @@ $('legend').innerHTML = [
   [sw(`<path d="M8 11H38"/><circle cx="7" cy="11" r="4.2" fill="#fff" stroke-width="2.4"/><circle cx="39" cy="11" r="3.2" fill="#fff" stroke-width="2"/>`), '1人の文豪（生年〜没年）'],
   [sw(`<rect x="9" y="1" width="28" height="20" rx="5" fill="${BAND}" stroke="none"/><path d="M2 3C7 3 7 8 12 8H34C39 8 39 3 44 3M2 14H44"/>`), '集まり・場所の区間（y 軸の位置は全ての年で同じ）'],
   [sw('<path d="M2 11H44" stroke-width="1"/><path d="M14 11H32" stroke-width="4" stroke-linecap="butt"/>'), '1年の幅を広げた年（出来事が多い年）'],
+  ...(THEME ? [[`<svg width="46" height="22" viewBox="0 0 46 22"><rect x="2" y="3" width="42" height="16" rx="2.5" fill="${INK}"/><text x="23" y="15" font-size="10" fill="#fff" text-anchor="middle">印</text></svg>`, '集まりの名前'],
+    [sw(''), '目盛りの下段は和暦']] : []),
 ].map(([s, t]) => `<span>${s}${t}</span>`).join('');
 
 // 表1：線の始点・終点・合併期間と EXTRA から出来事を作る（同じ日付・同じ文は 1 行にまとめる）
