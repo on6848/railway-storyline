@@ -6,7 +6,7 @@
 
 <!-- readme-links:start -->
 - サイト：[日本の鉄道会社の合併と分割：Storyline 可視化](https://on6848.github.io/railway-storyline/)
-- 公開サイト：[文豪40人の関係の Storyline](https://on6848.github.io/railway-storyline/bungo/)
+- 公開サイト：[文豪92人の関係の Storyline](https://on6848.github.io/railway-storyline/bungo/)
 - スライド：[関係の種類ごとの Storyline 可視化（中間整理）](https://on6848.github.io/railway-storyline/slides/)
 <!-- readme-links:end -->
 
@@ -65,7 +65,7 @@ flowchart LR
     index["index.html<br>Storyline 可視化（図1）"]
     tree["tree.html<br>企業グループ・会社・路線のツリー"]
     branch["branch.html<br>枝分かれする線の試作"]
-    bungo["bungo/<br>文豪40人の関係"]
+    bungo["bungo/<br>文豪92人の関係"]
     slides["slides/<br>研究のスライド"]
   end
   subgraph data[生成済みのデータ]
@@ -89,7 +89,7 @@ flowchart LR
 | `index.html` | 全事業者の Storyline 可視化。セッションの定義の切り替え、路線図（現在）、表1〜3、参考文献 |
 | `tree.html` | 企業グループ＞会社＞路線の階層を1本のツリーにまとめ、路線の長さ（km）を棒で示す |
 | `branch.html` | 1社が同時に複数の集まりに属する期間を、線の枝分かれで描く試作（直通運転・IC カード） |
-| `bungo/` | `index.html` と同じ描画のプログラムを、文豪40人の関係に適用した図 |
+| `bungo/` | `index.html` と同じ描画のプログラムを、文豪92人の関係に適用した図 |
 | `slides/` | セッションの定義ごとの Storyline 可視化についての研究のスライド（中間整理） |
 
 ## 図の読み方
@@ -125,9 +125,9 @@ flowchart LR
 
 図3　枝分かれする線の試作（`branch.html`）
 
-![文豪40人の関係](img/bungo-40.png)
+![文豪92人の関係](img/bungo-92.png)
 
-図4　文豪40人の関係（`bungo/`、セッションの定義：結社・同人誌・会）
+図4　文豪92人の関係（`bungo/`、セッションの定義：結社・同人誌・会）
 
 ## 出典と未確認の項目
 

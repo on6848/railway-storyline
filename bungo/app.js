@@ -6,7 +6,7 @@ const ML = 150, FAM = 22, ROW = 26, LW = 5, CW = 18, TOP = 104, GGAP = 84, LEAD 
 // 横軸は区間ごとに 1 年の幅（px）を変える。[開始年, 1年の幅]
 // 横軸：1 年の幅を、その年の出来事（設立・吸収・分割・合併・改称）の数から決める。
 // 出来事が多い年ほど広くし、線の出入りが重ならないようにする。1 年の幅＝BASE＋PER×（前後 1 年を含めた出来事の数）。
-const Y0 = 1858, Y1 = 2024, BASEW = 3, PERW = 2.4, TOTALW = 3060;
+const Y0 = 1828, Y1 = 2027, BASEW = 3, PERW = 2.4, TOTALW = 3660;   // 92 人版：1 年の幅の平均を 40 人版（167 年で 3060px）とそろえる
 const evYears = [];
 for (const l of LINES) { evYears.push(+l.start.slice(0, 4)); if (l.end) evYears.push(+l.end.slice(0, 4)); for (const [d] of l.ren || []) evYears.push(+d.slice(0, 4)); }
 for (const s of SESSIONS) { evYears.push(+s.to.slice(0, 4)); for (const m of s.members) evYears.push(+m.from.slice(0, 4)); }
