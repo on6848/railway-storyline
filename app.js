@@ -716,10 +716,17 @@ function draw(L) {
 // 切り替え：線を旧配置から新配置へ連続的に動かす。背景帯・名前・見出しは、線が動いたあとに現れる。
 let cur = null, raf = 0, crossT = 0, mode = 'story';
 const noLabel = [];
+// 動きを止める共通の関数：路線図との変形の途中で止めるときも、変形の完了処理（morphEnd）を必ず 1 回呼ぶ
+let morphEnd = null;
+function stopAnim() {
+  cancelAnimationFrame(raf); svg.classList.remove('moving');
+  const end = morphEnd; morphEnd = null;
+  if (end) end();
+}
 function show(relKey, opt = {}) {
   if (mode === 'map') return showMap(relKey);
   const L = layout(relKey, { hideOut: $('hide').checked && relKey !== 'base', ...opt }), old = cur;
-  cancelAnimationFrame(raf); clearTimeout(crossT);
+  stopAnim(); clearTimeout(crossT);
   svg.classList.toggle('first', !old);   // 最初の表示では、帯・名前を徐々に出す動きを使わない（重ねる層の計算が、スマートフォンで約 2 秒かかるため）
   draw(L);
   cur = L;
@@ -928,7 +935,7 @@ function drawMap(L) {
 }
 function setViewBox(to, ms = 600) {
   const from = svg.getAttribute('viewBox').split(' ').map(Number), t0 = performance.now();
-  cancelAnimationFrame(raf);
+  stopAnim();
   const step = now => { const u = Math.min(1, (now - t0) / ms), t = u * u * (3 - 2 * u);
     svg.setAttribute('viewBox', from.map((v, i) => v + (to[i] - v) * t).join(' ')); if (u < 1) raf = requestAnimationFrame(step); };
   if (ms && !matchMedia('(prefers-reduced-motion: reduce)').matches) raf = requestAnimationFrame(step); else svg.setAttribute('viewBox', to.join(' '));
@@ -964,8 +971,9 @@ function resample(pts, n = NM) {   // 折れ線を、長さが等しい n−1 �
   return out;
 }
 function storyPts(L, l) { const g = L.geo.get(l.id); return cham([[l.x0, g.ya], ...g.ys.map((y, i) => [g.xi + i, y]), [l.x1, g.yb]]); }
-// toMap が true なら Storyline → 路線図、false なら逆向き。after は変形の終了時に呼ぶ。
+// toMap が true なら Storyline → 路線図、false なら逆向き。after は変形の終了時、または途中で止めたときに呼ぶ。
 function morphLines(L, toMap, vbStory, vbMap, after) {
+  stopAnim();
   const NS = 'http://www.w3.org/2000/svg', g = document.createElementNS(NS, 'g');
   g.setAttribute('class', 'morph');
   const items = [];
@@ -981,7 +989,7 @@ function morphLines(L, toMap, vbStory, vbMap, after) {
   svg.innerHTML = ''; svg.appendChild(g);
   const T = 1400, t0 = performance.now(), ease = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
   const sw = vbStory[2] / vbMap[2];   // 線の太さを画面の上で一定に保つための、viewBox の大きさの比
-  cancelAnimationFrame(raf);
+  morphEnd = after;
   svg.classList.add('moving');
   const step = now => {
     const u = Math.min(1, (now - t0) / T), e = ease(u), t = toMap ? e : 1 - e;   // t：0＝Storyline、1＝路線図
@@ -993,13 +1001,13 @@ function morphLines(L, toMap, vbStory, vbMap, after) {
       it.el.setAttribute('d', 'M' + it.a.map((p, i) => (p[0] + (it.b[i][0] - p[0]) * t).toFixed(1) + ' ' + (p[1] + (it.b[i][1] - p[1]) * t).toFixed(1)).join('L'));
       it.el.setAttribute('stroke-width', (it.w * (1 - t) + 1.8 * t * sw) * k);
     }
-    if (u < 1) raf = requestAnimationFrame(step); else { svg.classList.remove('moving'); after(); }
+    if (u < 1) raf = requestAnimationFrame(step); else stopAnim();
   };
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) after(); else raf = requestAnimationFrame(step);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) stopAnim(); else raf = requestAnimationFrame(step);
 }
 function showMap(relKey, fromStory = null) {
   const L = layout(relKey, {});
-  clearTimeout(crossT); cancelAnimationFrame(raf);
+  clearTimeout(crossT); stopAnim();
   const vb = viewBoxOf(mapView);
   const done = () => { drawMap(L); svg.setAttribute('viewBox', vb.join(' ')); };
   if (fromStory) morphLines(fromStory, true, [0, 0, W, fromStory.H], vb, done); else done();
